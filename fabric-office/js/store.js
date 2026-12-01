@@ -163,8 +163,9 @@ function saveSale(data, existingId, opts = {}) {
   if (old) db.bolts.forEach(b => { if (b.saleId === saleId) { b.status = 'in'; b.saleId = ''; } });
   seen.forEach(bid => { const b = byId(db.bolts, bid); b.status = 'sold'; b.saleId = saleId; });
 
-  const rec = { date: data.date, customerId: data.customerId, lines, discount: data.discount, paid: data.paid, paidAccount: data.paidAccount || 'cash', note: data.note };
-  rec.total = round2(invSubtotal(rec) - num(rec.discount));
+  const rec = { date: data.date, customerId: data.customerId, lines, discount: data.discount, shipping: round2(data.shipping), paid: data.paid, paidAccount: data.paidAccount || 'cash', note: data.note };
+  // الإجمالي = المجموع − الخصم + الشحن / المشال
+  rec.total = round2(invSubtotal(rec) - num(rec.discount) + rec.shipping);
   if (rec.paid > rec.total) rec.paid = rec.total;
   if (old) Object.assign(old, rec);
   else {

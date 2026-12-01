@@ -12,6 +12,7 @@ function renderReports(view) {
 
   const gross = sales.reduce((a, s) => a + invSubtotal(s), 0);
   const discounts = sales.reduce((a, s) => a + num(s.discount), 0);
+  const shipping = sales.reduce((a, s) => a + num(s.shipping), 0);
   const net = sales.reduce((a, s) => a + s.total, 0);
   const cost = sales.reduce((a, s) => a + s.lines.reduce((b, l) => b + lineCost(l), 0), 0);
   const profit = net - cost;
@@ -74,7 +75,7 @@ function renderReports(view) {
         ${statCard('النقدية الداخلة', money(cashIn))}
         ${statCard('النقدية الخارجة', money(cashOut))}
       </div>
-      <p class="muted summary">عدد فواتير البيع: ${sales.length} — إجمالي قبل الخصم: ${money(gross)} — الخصومات: ${money(discounts)} — المكسب الحقيقي = المبيعات − المرتجعات − تكلفة التوب (شاملة النقل) − المصروفات − عجز الجرد</p>
+      <p class="muted summary">عدد فواتير البيع: ${sales.length} — إجمالي قبل الخصم: ${money(gross)} — الخصومات: ${money(discounts)}${shipping ? ` — الشحن / المشال على العملاء: ${money(shipping)}` : ''} — المكسب الحقيقي = المبيعات − المرتجعات − تكلفة التوب (شاملة النقل) − المصروفات − عجز الجرد</p>
       <div class="grid-2">
         <section class="card">
           <div class="card-head"><h3>الأصناف الأكثر مبيعاً</h3></div>

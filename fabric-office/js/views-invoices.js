@@ -89,6 +89,7 @@ function totalsHtml(inv, isSale) {
   return `<div class="totals">
     <div><span>المجموع</span><b id="tSub">0</b></div>
     <label><span>الخصم</span><input type="number" name="discount" step="any" min="0" value="${inv ? inv.discount : 0}"></label>
+    ${isSale ? `<label><span>شحن / مشال</span><input type="number" name="shipping" step="any" min="0" value="${inv && inv.shipping ? inv.shipping : ''}" placeholder="0"></label>` : ''}
     <div class="grand"><span>الإجمالي</span><b id="tTotal">0</b></div>
     <label><span>المدفوع</span><input type="number" name="paid" step="any" min="0" value="${inv ? inv.paid : ''}" placeholder="0"></label>
     <div class="pay-row"><button type="button" class="btn btn-sm" id="payAll">دفع كامل</button>${accountSelectHtml('paidAccount', inv && inv.paidAccount)}</div>
@@ -104,11 +105,14 @@ function totalsHtml(inv, isSale) {
 
 function readTotals(form, sub) {
   const disc = round2(form.discount.value);
-  return { disc, total: round2(sub - disc), paid: round2(form.paid.value) };
+  // الشحن / المشال في فاتورة البيع بس، وبيتضاف على الإجمالي
+  const ship = form.shipping ? round2(form.shipping.value) : 0;
+  return { disc, ship, total: round2(sub - disc + ship), paid: round2(form.paid.value) };
 }
 
-function validateTotals(disc, total, paid) {
+function validateTotals(disc, total, paid, ship = 0) {
   if (disc < 0) return 'الخصم غير صحيح';
+  if (ship < 0) return 'مصاريف الشحن غير صحيحة';
   if (total < 0) return 'الخصم أكبر من المجموع';
   if (paid < 0 || paid > total + 1e-9) return 'المبلغ المدفوع لازم يكون بين صفر وإجمالي الفاتورة';
   return null;
@@ -341,6 +345,7 @@ function openSaleForm(id) {
   $('#addLine').onclick = () => { lines.push(newLine()); draw(); $$('#saleLines select').pop().focus(); };
   $('#payAll').onclick = () => { form.paid.value = readTotals(form, sub()).total; updateTotals(); };
   form.discount.oninput = updateTotals;
+  form.shipping.oninput = updateTotals;
   form.paid.oninput = updateTotals;
   form.party.onchange = () => {
     if (form.party.value && !inv) form.paid.value = '';
@@ -361,13 +366,13 @@ function openSaleForm(id) {
       if (num(l.price) <= 0) return toast('اكتب سعر المتر', 'error');
     }
     const s = sub();
-    let { disc, total, paid } = readTotals(form, s);
+    let { disc, ship, total, paid } = readTotals(form, s);
     if (!form.party.value) paid = total;
-    const err0 = validateTotals(disc, total, paid);
+    const err0 = validateTotals(disc, total, paid, ship);
     if (err0) return toast(err0, 'error');
     const cv = creditViolation(form.party.value, total, paid, id);
     if (cv && !($('#creditOverride') && $('#creditOverride').checked)) return toast(cv, 'error');
-    const saleData = { customerId: form.party.value, date: form.date.value, discount: disc, paid, paidAccount: form.paidAccount.value, note: form.note.value.trim(),
+    const saleData = { customerId: form.party.value, date: form.date.value, discount: disc, shipping: ship, paid, paidAccount: form.paidAccount.value, note: form.note.value.trim(),
       lines: used.map(l => ({ fabricId: l.fabricId, price: l.price, boltIds: [...l.boltIds] })) };
     const err1 = checkSale(saleData, id);
     if (err1) return toast(err1, 'error');
@@ -615,6 +620,7 @@ function printInvoice(kind, id) {
     <table class="p-totals">
       <tr><td>المجموع</td><td>${money(invSubtotal(inv))}</td></tr>
       ${inv.discount ? `<tr><td>الخصم</td><td>${money(inv.discount)}</td></tr>` : ''}
+      ${num(inv.shipping) ? `<tr><td>شحن / مشال</td><td>${money(inv.shipping)}</td></tr>` : ''}
       <tr class="grand"><td>الإجمالي</td><td>${money(inv.total)}</td></tr>
       <tr><td>المدفوع</td><td>${money(inv.paid)}</td></tr>
       <tr><td>الباقي</td><td>${money(inv.total - inv.paid)}</td></tr>
@@ -634,6 +640,7 @@ function invoiceText(inv) {
   });
   out.push('', `المجموع: ${fmt(invSubtotal(inv))} ${cur}`);
   if (inv.discount) out.push(`الخصم: ${fmt(inv.discount)} ${cur}`);
+  if (num(inv.shipping)) out.push(`شحن / مشال: ${fmt(inv.shipping)} ${cur}`);
   out.push(`*الإجمالي: ${fmt(inv.total)} ${cur}*`, `المدفوع: ${fmt(inv.paid)} ${cur}${inv.paid && inv.paidAccount && inv.paidAccount !== 'cash' ? ` (${accountName(inv.paidAccount)})` : ''}`);
   if (inv.total - inv.paid > 0) out.push(`الباقي: ${fmt(inv.total - inv.paid)} ${cur}`);
   if (inv.customerId) {
