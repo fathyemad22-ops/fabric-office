@@ -55,7 +55,7 @@ function remoteRender() {
 }
 
 function partyName(kind, id) {
-  if (!id) return kind === 'customer' ? 'عميل نقدي' : '—';
+  if (!id) return kind === 'customer' ? 'عميل نقدي' : 'مورد نقدي';
   const p = byId(kind === 'customer' ? db.customers : db.suppliers, id);
   return p ? p.name : '(محذوف)';
 }

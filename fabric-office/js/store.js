@@ -125,6 +125,7 @@ function checkSale(data, existingId) {
   const old = existingId ? byId(db.sales, existingId) : null;
   const seen = new Set();
   for (const l of data.lines) {
+    if (l.free) continue;
     const f = byId(db.fabrics, l.fabricId);
     if (!f) return 'صنف غير موجود';
     for (const bid of l.boltIds) {
@@ -139,7 +140,7 @@ function checkSale(data, existingId) {
 }
 
 /* ---------- فواتير البيع ---------- */
-// data.lines: [{fabricId, price, boltIds:[...]}]
+// data.lines: [{fabricId, price, boltIds:[...]}] أو صنف حر: {free: true, name, meters, price}
 // opts: { saleId, no } — بييجوا من Backend.reserve عشان الرقم والتوبات يتحجزوا على السيرفر الأول
 function saveSale(data, existingId, opts = {}) {
   const old = existingId ? byId(db.sales, existingId) : null;
@@ -147,6 +148,10 @@ function saveSale(data, existingId, opts = {}) {
   const seen = new Set();
   const lines = [];
   for (const l of data.lines) {
+    if (l.free) {
+      lines.push({ fabricId: l.fabricId || '', name: String(l.name).trim(), unit: 'متر', price: round2(l.price), meters: round2(l.meters), bolts: [] });
+      continue;
+    }
     const f = byId(db.fabrics, l.fabricId);
     if (!f) return 'صنف غير موجود';
     const bolts = [];

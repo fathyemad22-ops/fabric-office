@@ -291,6 +291,7 @@ h1, h2, h3 { margin: 0; line-height: 1.3; }
 .bulk input { width: 80px; min-height: 32px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; font: inherit; }
 
 .inv-line { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; margin: 12px 0; background: #fff; }
+.new-fab { margin-top: 10px; align-items: end; }
 .inv-line-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 .inv-line-head .grow { flex: 1 1 260px; }
 .inv-line-head .field:not(.grow) { flex: 0 1 150px; }

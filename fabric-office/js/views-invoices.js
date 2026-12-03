@@ -118,6 +118,43 @@ function validateTotals(disc, total, paid, ship = 0) {
   return null;
 }
 
+/* ---------- العميل / المورد: تختار من القائمة أو تكتب اسم جديد من الفاتورة نفسها ---------- */
+const NEW_PARTY = '__new';
+const canAddParty = kind => (kind === 'customer' ? can('parties') : (can('parties') || can('purchases')));
+
+function partyPickerHtml(kind, value) {
+  const isC = kind === 'customer';
+  const opts = (isC ? db.customers : db.suppliers).map(p => ({ value: p.id, label: p.name }));
+  if (canAddParty(kind)) opts.unshift({ value: NEW_PARTY, label: isC ? '＋ عميل جديد' : '＋ مورد جديد' });
+  return `${selectField(isC ? 'العميل' : 'المورد', 'party', opts, value || '', { placeholder: isC ? 'عميل نقدي (بدون حساب)' : 'مورد نقدي (بدون حساب)' })}
+    <div class="form-grid field-full" id="newParty" hidden>
+      ${field(isC ? 'اسم العميل الجديد' : 'اسم المورد الجديد', 'newPartyName', '')}
+      ${field('التليفون (اختياري)', 'newPartyPhone', '', { type: 'tel', attrs: 'dir="ltr"' })}
+    </div>`;
+}
+
+function syncNewParty(form) {
+  const on = form.party.value === NEW_PARTY;
+  $('#newParty').hidden = !on;
+  if (on) form.newPartyName.focus();
+}
+
+const newPartyMissing = form => form.party.value === NEW_PARTY && !form.newPartyName.value.trim();
+
+// بيرجع id العميل/المورد. لو اسم جديد بيتسجل في القائمة (ولو الاسم موجود بياخد القديم)
+function resolveParty(form, kind) {
+  const v = form.party.value;
+  if (v !== NEW_PARTY) return v;
+  const name = form.newPartyName.value.trim();
+  const list = kind === 'customer' ? db.customers : db.suppliers;
+  const same = list.find(p => String(p.name).trim() === name);
+  if (same) return same.id;
+  const rec = { id: uid(), createdAt: todayISO(), name, phone: form.newPartyPhone.value.trim(), address: '', opening: 0, notes: '' };
+  if (kind === 'customer') { rec.creditLimit = ''; rec.weekly = ''; }
+  list.push(rec);
+  return rec.id;
+}
+
 /* =====================================================
    فاتورة بيع: بتكتب عدد التوب والسيستم بيختار لوحده
    ===================================================== */
@@ -137,15 +174,16 @@ const boltNosPreview = nos => {
 
 function openSaleForm(id) {
   if (!id && !can('sales')) return;
-  if (!db.bolts.some(b => b.status === 'in') && !id) { toast('مفيش توبات في المخزن. سجل التوبات الأول.', 'error'); return; }
   const inv = id ? byId(db.sales, id) : null;
   if (inv && saleHasReturns(inv.id)) { toast('الفاتورة دي ليها مرتجع، مينفعش تتعدل', 'error'); return; }
   const saleId = inv ? inv.id : null;
   // boltIds: مصفوفة بالترتيب عشان لما العدد يقل نشيل آخر توب اتضاف
   const newLine = () => ({ fabricId: '', price: '', boltIds: [], open: false });
-  const lines = inv ? inv.lines.filter(l => l.bolts && l.bolts.length).map(l => ({ fabricId: l.fabricId, price: l.price, boltIds: l.bolts.map(b => b.boltId), open: false })) : [newLine()];
+  // free: صنف مكتوب بإيده من غير مخزن (اسم + كمية + سعر)
+  const lines = inv ? inv.lines.map(l => (l.bolts && l.bolts.length)
+    ? { fabricId: l.fabricId, price: l.price, boltIds: l.bolts.map(b => b.boltId), open: false }
+    : { free: true, fabricId: l.fabricId || '', name: l.name || '', meters: l.meters, price: l.price, boltIds: [] }) : [newLine()];
   if (!lines.length) lines.push(newLine());
-  const parties = db.customers.map(p => ({ value: p.id, label: p.name }));
   // الأقدم في المخزن يتباع الأول
   const available = fid => db.bolts.filter(b => b.fabricId === fid && (b.status === 'in' || (saleId && b.saleId === saleId)))
     .sort((a, b) => String(a.addedAt || '').localeCompare(String(b.addedAt || '')) || String(a.no).localeCompare(String(b.no), 'en', { numeric: true }));
@@ -154,7 +192,7 @@ function openSaleForm(id) {
   openModal(id ? `تعديل فاتورة بيع رقم ${inv.no}` : 'فاتورة بيع جديدة', `
     <form id="invForm">
       <div class="form-grid">
-        ${selectField('العميل', 'party', parties, inv ? inv.customerId : '', { placeholder: 'عميل نقدي (بدون حساب)' })}
+        ${partyPickerHtml('customer', inv ? inv.customerId : '')}
         ${field('التاريخ', 'date', inv ? inv.date : todayISO(), { type: 'date', required: true })}
       </div>
       <div id="saleLines"></div>
@@ -177,7 +215,7 @@ function openSaleForm(id) {
   const form = $('#invForm');
   const box = $('#saleLines');
   const boltLen = bid => num((byId(db.bolts, bid) || {}).length);
-  const lineMetersOf = l => round2(l.boltIds.reduce((a, bid) => a + boltLen(bid), 0));
+  const lineMetersOf = l => (l.free ? round2(l.meters) : round2(l.boltIds.reduce((a, bid) => a + boltLen(bid), 0)));
   const lineSub = l => round2(lineMetersOf(l) * num(l.price));
 
   function setCount(l, n) {
@@ -212,12 +250,28 @@ function openSaleForm(id) {
   }
 
   function sumHtml(l) {
+    if (l.free) return `<span>${fmt(lineMetersOf(l))} متر</span><b>${fmt(lineSub(l))}</b>`;
     const f = byId(db.fabrics, l.fabricId);
     return `<span>${l.boltIds.length} توب — ${fmt(lineMetersOf(l))} ${f ? esc(f.unit) : 'م'}</span><b>${fmt(lineSub(l))}</b>`;
   }
 
+  function freeLineHtml(l, i) {
+    return `<div class="inv-line" data-i="${i}">
+      <div class="inv-line-head">
+        <label class="field grow"><span>الصنف (كتابة حرة)</span><input data-k="fname" value="${esc(l.name)}" placeholder="اكتب اسم الصنف"></label>
+        <label class="field len-field"><span>الكمية (متر)</span><input type="number" step="any" min="0" data-k="meters" value="${esc(l.meters)}" inputmode="decimal"></label>
+        <label class="field price-field"><span>سعر المتر</span><input type="number" step="any" min="0" data-k="price" value="${esc(l.price)}"></label>
+        <div class="line-sum">${sumHtml(l)}</div>
+        <button type="button" class="icon-btn" data-rm="${i}" aria-label="حذف الصنف">✕</button>
+      </div>
+      <div class="avail-note muted small">صنف من برا المخزن — مش هيخصم توبات</div>
+      <div class="details-slot"></div>
+    </div>`;
+  }
+
   function draw() {
     box.innerHTML = lines.map((l, i) => {
+      if (l.free) return freeLineHtml(l, i);
       const f = byId(db.fabrics, l.fabricId);
       const avCount = l.fabricId ? available(l.fabricId).length : 0;
       const list = fabricsWithStock();
@@ -225,7 +279,7 @@ function openSaleForm(id) {
         `<option value="${x.id}" ${x.id === l.fabricId ? 'selected' : ''}>${esc(fabricLabel(x))} (${available(x.id).length} توب)</option>`).join('');
       return `<div class="inv-line" data-i="${i}">
         <div class="inv-line-head">
-          <label class="field grow"><span>الصنف</span><select data-k="fabricId"><option value="">— اختر الصنف —</option>${opts}</select></label>
+          <label class="field grow"><span>الصنف</span><select data-k="fabricId"><option value="">— اختر الصنف —</option>${opts}<option value="__free">＋ صنف مش في المخزن (اكتبه بإيدك)</option></select></label>
           ${f ? stepperHtml(l.boltIds.length, avCount) : ''}
           ${f ? `<label class="field price-field"><span>سعر ال${esc(f.unit)}</span><input type="number" step="any" min="0" data-k="price" value="${esc(l.price)}">${lastHint(l)}</label>` : ''}
           <div class="line-sum">${sumHtml(l)}</div>
@@ -263,10 +317,10 @@ function openSaleForm(id) {
   }
 
   function lineFor(fabricId) {
-    let l = lines.find(x => x.fabricId === fabricId);
+    let l = lines.find(x => !x.free && x.fabricId === fabricId);
     if (!l) {
       const f = byId(db.fabrics, fabricId);
-      l = lines.find(x => !x.fabricId);
+      l = lines.find(x => !x.fabricId && !x.free);
       if (l) { l.fabricId = fabricId; l.price = f.price; } else { l = { fabricId, price: f.price, boltIds: [], open: false }; lines.push(l); }
     }
     return l;
@@ -286,7 +340,14 @@ function openSaleForm(id) {
     const l = lines[card.dataset.i];
     if (e.target.dataset.k === 'fabricId') {
       const fid = e.target.value;
-      if (fid && lines.some(x => x !== l && x.fabricId === fid)) { toast('الصنف ده موجود في سطر تاني', 'error'); e.target.value = l.fabricId; return; }
+      if (fid === '__free') {
+        Object.assign(l, { free: true, fabricId: '', name: '', meters: '', price: '', boltIds: [] });
+        draw();
+        const n = $(`.inv-line[data-i="${card.dataset.i}"] [data-k=fname]`, box);
+        if (n) n.focus();
+        return;
+      }
+      if (fid && lines.some(x => x !== l && !x.free && x.fabricId === fid)) { toast('الصنف ده موجود في سطر تاني', 'error'); e.target.value = l.fabricId; return; }
       l.fabricId = fid; l.boltIds = []; l.open = false;
       const f = byId(db.fabrics, fid);
       const last = f ? lastPriceFor(form.party.value, fid) : null;
@@ -308,6 +369,8 @@ function openSaleForm(id) {
     const card = e.target.closest('.inv-line'); if (!card) return;
     const l = lines[card.dataset.i];
     if (e.target.dataset.k === 'price') { l.price = e.target.value; refreshCard(card); }
+    if (e.target.dataset.k === 'fname') l.name = e.target.value;
+    if (e.target.dataset.k === 'meters') { l.meters = e.target.value; refreshCard(card); }
     if (e.target.dataset.k === 'count' && e.target.value !== '') { setCount(l, e.target.value); refreshCard(card); }
   });
   box.addEventListener('toggle', e => {
@@ -348,9 +411,10 @@ function openSaleForm(id) {
   form.shipping.oninput = updateTotals;
   form.paid.oninput = updateTotals;
   form.party.onchange = () => {
+    syncNewParty(form);
     if (form.party.value && !inv) form.paid.value = '';
     // آخر سعر للعميل ده في كل صنف
-    lines.forEach(l => { if (!l.fabricId) return; const last = lastPriceFor(form.party.value, l.fabricId); if (last !== null) l.price = last; });
+    lines.forEach(l => { if (!l.fabricId || l.free) return; const last = lastPriceFor(form.party.value, l.fabricId); if (last !== null) l.price = last; });
     draw();
   };
   draw();
@@ -358,9 +422,15 @@ function openSaleForm(id) {
   form.onsubmit = async e => {
     e.preventDefault();
     const after = e.submitter && e.submitter.dataset.after;
-    const used = lines.filter(l => l.fabricId || l.boltIds.length);
+    const used = lines.filter(l => l.free || l.fabricId || l.boltIds.length);
     if (!used.length) return toast('اختار صنف وعدد التوب', 'error');
     for (const l of used) {
+      if (l.free) {
+        if (!String(l.name).trim()) return toast('اكتب اسم الصنف', 'error');
+        if (num(l.meters) <= 0) return toast(`اكتب الكمية في "${l.name}"`, 'error');
+        if (num(l.price) <= 0) return toast(`اكتب سعر المتر في "${l.name}"`, 'error');
+        continue;
+      }
       if (!l.fabricId) return toast('اختار الصنف في كل سطر', 'error');
       if (!l.boltIds.length) return toast(`اكتب عدد التوب من "${byId(db.fabrics, l.fabricId).name}"`, 'error');
       if (num(l.price) <= 0) return toast('اكتب سعر المتر', 'error');
@@ -370,16 +440,19 @@ function openSaleForm(id) {
     if (!form.party.value) paid = total;
     const err0 = validateTotals(disc, total, paid, ship);
     if (err0) return toast(err0, 'error');
+    if (newPartyMissing(form)) return toast('اكتب اسم العميل الجديد', 'error');
     const cv = creditViolation(form.party.value, total, paid, id);
     if (cv && !($('#creditOverride') && $('#creditOverride').checked)) return toast(cv, 'error');
     const saleData = { customerId: form.party.value, date: form.date.value, discount: disc, shipping: ship, paid, paidAccount: form.paidAccount.value, note: form.note.value.trim(),
-      lines: used.map(l => ({ fabricId: l.fabricId, price: l.price, boltIds: [...l.boltIds] })) };
+      lines: used.map(l => (l.free ? { free: true, fabricId: l.fabricId, name: String(l.name).trim(), meters: l.meters, price: l.price }
+        : { fabricId: l.fabricId, price: l.price, boltIds: [...l.boltIds] })) };
     const err1 = checkSale(saleData, id);
     if (err1) return toast(err1, 'error');
+    saleData.customerId = resolveParty(form, 'customer');
     // نحجز الرقم والتوبات الجديدة على السيرفر الأول
     const docId = id || uid();
     const already = new Set(inv ? inv.lines.flatMap(l => (l.bolts || []).map(b => b.boltId)) : []);
-    const newBolts = saleData.lines.flatMap(l => l.boltIds).filter(b => !already.has(b));
+    const newBolts = saleData.lines.flatMap(l => l.boltIds || []).filter(b => !already.has(b));
     const btns = $$('button[type=submit]', form); btns.forEach(b => { b.disabled = true; });
     let reserved;
     try { reserved = await Backend.reserve('sale', docId, newBolts, !id); }
@@ -436,19 +509,16 @@ function boltEditorHtml(bolts, unit, open, idx) {
    فاتورة شراء
    ===================================================== */
 function openPurchaseForm(id) {
-  if (!db.fabrics.length) { toast('ضيف أصناف القماش الأول', 'error'); location.hash = '#fabrics'; return; }
-  if (!db.suppliers.length) { toast('ضيف مورد الأول من شاشة الموردين', 'error'); location.hash = '#suppliers'; return; }
   const inv = id ? byId(db.purchases, id) : null;
   if (inv && purchaseHasSoldBolts(inv.id)) return toast('مينفعش تعدل فاتورة شراء اتباع منها توبات', 'error');
   const newLine = () => ({ fabricId: '', price: '', bolts: [], open: false });
   const lines = inv ? inv.lines.filter(l => l.bolts && l.bolts.length).map(l => ({ fabricId: l.fabricId, price: l.price, open: false, bolts: l.bolts.map(b => ({ boltId: b.boltId, no: b.no, length: b.length })) })) : [newLine()];
   if (!lines.length) lines.push(newLine());
-  const parties = db.suppliers.map(p => ({ value: p.id, label: p.name }));
 
   openModal(id ? `تعديل فاتورة شراء رقم ${inv.no}` : 'فاتورة شراء جديدة', `
     <form id="invForm">
       <div class="form-grid">
-        ${selectField('المورد', 'party', parties, inv ? inv.supplierId : '', { required: true, placeholder: '— اختر المورد —' })}
+        ${partyPickerHtml('supplier', inv ? inv.supplierId : '')}
         ${field('التاريخ', 'date', inv ? inv.date : todayISO(), { type: 'date', required: true })}
       </div>
       <div id="purLines"></div>
@@ -469,18 +539,47 @@ function openPurchaseForm(id) {
   const allMeters = () => lines.reduce((a, l) => a + lineMetersOf(l), 0);
   const sumHtml = l => { const f = byId(db.fabrics, l.fabricId); return `<span>${l.bolts.length} توب — ${fmt(lineMetersOf(l))} ${f ? esc(f.unit) : 'م'}</span><b>${fmt(lineMetersOf(l) * num(l.price))}</b>`; };
 
+  // صنف جديد يتسجل من الفاتورة نفسها
+  const newFabHtml = () => `<div class="form-grid new-fab">
+      <label class="field"><span>اسم الخامة <b class="req">*</b></span><input data-k="nfName" placeholder="مثلاً: فورتي"></label>
+      <label class="field"><span>الرسمة (اختياري)</span><input data-k="nfCode"></label>
+      <label class="field"><span>اللون (اختياري)</span><input data-k="nfColor"></label>
+      <div class="field"><span>&nbsp;</span><button type="button" class="btn btn-primary" data-nfadd>إضافة الصنف</button></div>
+    </div>`;
+
+  function addNewFabric(card, l) {
+    const v = k => $(`[data-k=${k}]`, card).value.trim();
+    const name = v('nfName'), code = v('nfCode'), color = v('nfColor');
+    if (!name) return toast('اكتب اسم الخامة', 'error');
+    let f = db.fabrics.find(x => x.name === name && (x.code || '') === code && (x.color || '') === color);
+    if (f && lines.some(x => x !== l && x.fabricId === f.id)) return toast('الصنف ده موجود في سطر تاني', 'error');
+    if (!f) {
+      const sup = form.party.value !== NEW_PARTY ? form.party.value : '';
+      f = { id: uid(), name, code, color, type: '', unit: 'متر', price: 0, cost: 0, buyPrice: 0, minBolts: 0, supplierId: sup, notes: '' };
+      db.fabrics.push(f);
+      saveDB();
+      toast('تمت إضافة الصنف');
+    }
+    l.fabricId = f.id; l.bolts = []; l.open = false; l.price = f.buyPrice || f.cost || '';
+    draw();
+    const cnt = $(`.inv-line[data-i="${card.dataset.i}"] [data-k=count]`, box);
+    if (cnt) cnt.focus();
+  }
+
   function draw() {
     box.innerHTML = lines.map((l, i) => {
       const f = byId(db.fabrics, l.fabricId);
       return `<div class="inv-line" data-i="${i}">
         <div class="inv-line-head">
           <label class="field grow"><span>الصنف</span><select data-k="fabricId"><option value="">— اختر الصنف —</option>
-            ${sortedFabrics().map(x => `<option value="${x.id}" ${x.id === l.fabricId ? 'selected' : ''}>${esc(fabricLabel(x))}</option>`).join('')}</select></label>
+            ${sortedFabrics().map(x => `<option value="${x.id}" ${x.id === l.fabricId ? 'selected' : ''}>${esc(fabricLabel(x))}</option>`).join('')}
+            <option value="__new" ${l.fabricId === '__new' ? 'selected' : ''}>＋ صنف جديد</option></select></label>
           ${f ? `<label class="field price-field"><span>سعر ال${esc(f.unit)} (شراء)</span><input type="number" step="any" min="0" data-k="price" value="${esc(l.price)}"></label>` : ''}
           <div class="line-sum">${sumHtml(l)}</div>
           ${lines.length > 1 || l.fabricId ? `<button type="button" class="icon-btn" data-rm="${i}" aria-label="حذف الصنف">✕</button>` : ''}
         </div>
         ${f ? boltEditorHtml(l.bolts, f.unit, l.open, i) : ''}
+        ${l.fabricId === '__new' ? newFabHtml() : ''}
       </div>`;
     }).join('');
     updateTotals();
@@ -503,9 +602,11 @@ function openPurchaseForm(id) {
   function updateTotals() {
     const s = sub();
     const { total, paid } = readTotals(form, s);
+    // مورد نقدي (من غير حساب): الفاتورة بتتدفع كاملة
+    if (!form.party.value) form.paid.value = total;
     $('#tSub').textContent = fmt(s);
     $('#tTotal').textContent = money(total);
-    $('#tRem').textContent = money(round2(total - paid));
+    $('#tRem').textContent = money(round2(total - (form.party.value ? paid : total)));
     const t = num(form.transport.value); const m = allMeters();
     $('#transportHint').textContent = t > 0 && m > 0 ? `النقل هيزود تكلفة المتر ${fmt(t / m)} ${db.settings.currency}` : 'بتتوزع على أمتار الفاتورة وتتحسب في تكلفة التوب';
   }
@@ -515,6 +616,13 @@ function openPurchaseForm(id) {
     const l = lines[card.dataset.i];
     if (e.target.dataset.k === 'fabricId') {
       const fid = e.target.value;
+      if (fid === '__new') {
+        l.fabricId = fid; l.bolts = []; l.open = false; l.price = '';
+        draw();
+        const n = $(`.inv-line[data-i="${card.dataset.i}"] [data-k=nfName]`, box);
+        if (n) n.focus();
+        return;
+      }
       if (fid && lines.some(x => x !== l && x.fabricId === fid)) { toast('الصنف ده موجود في سطر تاني', 'error'); e.target.value = l.fabricId; return; }
       l.fabricId = fid; l.bolts = []; l.open = false;
       const f = byId(db.fabrics, fid); l.price = f ? f.buyPrice || f.cost || '' : '';
@@ -540,31 +648,41 @@ function openPurchaseForm(id) {
     const card = e.target.closest('.inv-line'); if (!card) return;
     const l = lines[card.dataset.i];
     const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.nfadd !== undefined) return addNewFabric(card, l);
     if (t.dataset.rm !== undefined) { lines.splice(+t.dataset.rm, 1); if (!lines.length) lines.push(newLine()); draw(); }
     if (t.dataset.rmb !== undefined) { l.bolts.splice(+t.dataset.rmb, 1); refreshCard(card); }
     if (t.dataset.step !== undefined) { resizeBolts(l.bolts, l.fabricId, l.bolts.length + Number(t.dataset.step)); refreshCard(card); }
+  });
+  box.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !/^nf/.test(e.target.dataset.k || '')) return;
+    e.preventDefault();
+    const card = e.target.closest('.inv-line');
+    addNewFabric(card, lines[card.dataset.i]);
   });
   $('#addLine').onclick = () => { lines.push(newLine()); draw(); $$('#purLines select').pop().focus(); };
   $('#payAll').onclick = () => { form.paid.value = readTotals(form, sub()).total; updateTotals(); };
   form.discount.oninput = updateTotals;
   form.paid.oninput = updateTotals;
   form.transport.oninput = updateTotals;
+  form.party.onchange = () => { syncNewParty(form); if (form.party.value && !inv) form.paid.value = ''; updateTotals(); };
   draw();
 
   form.onsubmit = async e => {
     e.preventDefault();
     const after = e.submitter && e.submitter.dataset.after;
-    if (!form.party.value) return toast('اختر المورد', 'error');
+    if (newPartyMissing(form)) return toast('اكتب اسم المورد الجديد', 'error');
     if (num(form.transport.value) < 0) return toast('مصاريف النقل غير صحيحة', 'error');
     const used = lines.filter(l => l.fabricId);
     if (!used.length) return toast('ضيف صنف واحد على الأقل', 'error');
     for (const l of used) {
+      if (l.fabricId === '__new') return toast('اكتب اسم الصنف الجديد واضغط "إضافة الصنف"', 'error');
       const f = byId(db.fabrics, l.fabricId);
       if (!l.bolts.length) return toast(`اكتب عدد التوب من "${f.name}"`, 'error');
       if (l.bolts.some(b => num(b.length) <= 0)) return toast(`اكتب طول التوب في "${f.name}"`, 'error');
       if (num(l.price) <= 0) return toast(`اكتب سعر شراء المتر في "${f.name}"`, 'error');
     }
-    const { disc, total, paid } = readTotals(form, sub());
+    let { disc, total, paid } = readTotals(form, sub());
+    if (!form.party.value) paid = total;
     const err0 = validateTotals(disc, total, paid);
     if (err0) return toast(err0, 'error');
     let reserved = { no: null };
@@ -572,7 +690,8 @@ function openPurchaseForm(id) {
       try { reserved = await Backend.reserve('purchase', uid(), [], true); }
       catch (er) { return toast('مقدرتش أحفظ — اتأكد من النت وجرب تاني', 'error'); }
     }
-    const err = savePurchase({ supplierId: form.party.value, date: form.date.value, discount: disc, paid, paidAccount: form.paidAccount.value,
+    const supplierId = resolveParty(form, 'supplier');
+    const err = savePurchase({ supplierId, date: form.date.value, discount: disc, paid, paidAccount: form.paidAccount.value,
       transport: form.transport.value, transportAccount: form.transportAccount.value, note: form.note.value.trim(),
       lines: used.map(l => ({ fabricId: l.fabricId, price: l.price, bolts: l.bolts })) }, id, { no: reserved.no });
     if (err) return toast(err, 'error');
@@ -615,7 +734,7 @@ function printInvoice(kind, id) {
       <thead><tr><th>#</th><th>الصنف</th><th>رقم التوب</th><th>الطول</th><th>سعر المتر</th><th>الإجمالي</th></tr></thead>
       <tbody>${inv.lines.map(l => (l.bolts && l.bolts.length ? l.bolts : [{ no: '—', length: lineMeters(l) }]).map(b => `
         <tr><td>${++n}</td><td>${esc(l.name)}</td><td>${esc(b.no)}</td><td>${fmt(b.length)} ${esc(l.unit)}</td><td>${fmt(l.price)}</td><td>${fmt(num(b.length) * num(l.price))}</td></tr>`).join('')
-        + `<tr class="p-subtotal"><td></td><td colspan="2">إجمالي ${esc(l.name)}: ${lineBoltCount(l)} توب</td><td>${fmt(lineMeters(l))} ${esc(l.unit)}</td><td></td><td>${fmt(lineTotal(l))}</td></tr>`).join('')}</tbody>
+        + `<tr class="p-subtotal"><td></td><td colspan="2">إجمالي ${esc(l.name)}${lineBoltCount(l) ? `: ${lineBoltCount(l)} توب` : ''}</td><td>${fmt(lineMeters(l))} ${esc(l.unit)}</td><td></td><td>${fmt(lineTotal(l))}</td></tr>`).join('')}</tbody>
     </table>
     <table class="p-totals">
       <tr><td>المجموع</td><td>${money(invSubtotal(inv))}</td></tr>

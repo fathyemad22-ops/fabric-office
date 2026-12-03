@@ -37,7 +37,8 @@ function renderReports(view) {
 
   const byFabric = {};
   sales.forEach(s => s.lines.forEach(l => {
-    const r = byFabric[l.fabricId] = byFabric[l.fabricId] || { name: l.name, unit: l.unit, bolts: 0, meters: 0, revenue: 0, profit: 0 };
+    const key = l.fabricId || 'free:' + l.name;
+    const r = byFabric[key] = byFabric[key] || { name: l.name, unit: l.unit, bolts: 0, meters: 0, revenue: 0, profit: 0 };
     r.bolts += lineBoltCount(l); r.meters += lineMeters(l); r.revenue += lineTotal(l); r.profit += lineTotal(l) - lineCost(l);
   }));
   const topFabrics = Object.values(byFabric).sort((a, b) => b.revenue - a.revenue).slice(0, 10);
