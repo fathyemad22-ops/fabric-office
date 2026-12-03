@@ -2,6 +2,7 @@ package com.fabricoffice.app;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -11,6 +12,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
 import android.print.PrintManager;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -21,6 +23,8 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.Charset;
 
@@ -182,6 +186,41 @@ public class MainActivity extends Activity {
                         startActivityForResult(i, REQ_SAVE_FILE);
                     } catch (ActivityNotFoundException e) {
                         Toast.makeText(MainActivity.this, "مقدرتش أفتح مكان الحفظ", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+        }
+
+        /** صورة الفاتورة: بتتحفظ وبتتبعت لواتساب (ولو رقم العميل موجود الشات بتاعه بيتفتح على طول) */
+        @JavascriptInterface
+        public void shareImage(final String base64, final String name, final String phone, final String caption) {
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    try {
+                        File f = new File(ShareProvider.dir(MainActivity.this), "invoice.png");
+                        FileOutputStream out = new FileOutputStream(f);
+                        out.write(Base64.decode(base64, Base64.DEFAULT));
+                        out.close();
+                        Uri uri = ShareProvider.uriFor(f);
+                        Intent i = new Intent(Intent.ACTION_SEND);
+                        i.setType("image/png");
+                        i.putExtra(Intent.EXTRA_STREAM, uri);
+                        if (caption != null && caption.length() > 0) i.putExtra(Intent.EXTRA_TEXT, caption);
+                        i.setClipData(ClipData.newRawUri("", uri));
+                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        if (phone != null && phone.length() > 0) i.putExtra("jid", phone + "@s.whatsapp.net");
+                        for (String pkg : new String[] { "com.whatsapp", "com.whatsapp.w4b" }) {
+                            try {
+                                i.setPackage(pkg);
+                                startActivity(i);
+                                return;
+                            } catch (ActivityNotFoundException e) { /* جرب اللي بعده */ }
+                        }
+                        i.setPackage(null);
+                        i.removeExtra("jid");
+                        startActivity(Intent.createChooser(i, "إرسال الفاتورة"));
+                    } catch (Exception e) {
+                        Toast.makeText(MainActivity.this, "مقدرتش أبعت الصورة", Toast.LENGTH_SHORT).show();
                     }
                 }
             });

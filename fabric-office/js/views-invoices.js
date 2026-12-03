@@ -771,9 +771,14 @@ function invoiceText(inv) {
   return out.join('\n');
 }
 
-function sendInvoiceWhatsApp(id) {
+async function sendInvoiceWhatsApp(id) {
   const inv = byId(db.sales, id);
   const c = inv.customerId ? byId(db.customers, inv.customerId) : null;
   if (c && !c.phone) toast('العميل ده ملوش رقم تليفون — اختار الرقم من واتساب', 'error');
+  // الفاتورة بتتبعت صورة، ولو مينفعش (زي نسخة التطبيق القديمة) بتتبعت كلام زي الأول
+  let sent = false;
+  try { sent = await shareInvoiceImage(inv, c ? c.phone : ''); } catch (e) { console.error(e); }
+  if (sent) return;
+  if (window.AndroidBridge) toast('عشان الفاتورة تتبعت صورة نزّل النسخة الجديدة من التطبيق — اتبعتت كلام المرة دي');
   openWhatsApp(c ? c.phone : '', invoiceText(inv));
 }
