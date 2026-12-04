@@ -141,7 +141,7 @@ function renderPayments(view) {
   };
 }
 
-function openPaymentForm(kind, id, presetParty) {
+function openPaymentForm(kind, id, presetParty, back) {
   const isC = kind === 'customer';
   const all = partyList(kind);
   if (!all.length) return toast(`ضيف ${isC ? 'عملاء' : 'موردين'} الأول`, 'error');
@@ -176,6 +176,7 @@ function openPaymentForm(kind, id, presetParty) {
     const cur = id ? byId(db.payments, id) : null;
     if (cur) Object.assign(cur, rec); else db.payments.push(Object.assign({ id: uid(), createdBy: currentUser.name }, rec));
     saveDB(); closeModal(); toast('تم الحفظ'); render();
+    if (back) back();
     if (e.submitter && e.submitter.dataset.after === 'wa') {
       const c = byId(db.customers, d.partyId);
       const cc = db.settings.currency;

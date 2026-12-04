@@ -528,3 +528,6 @@ body.auth-mode .sidebar, body.auth-mode .main { display: none; }
   .print-area .ss-title { background: #fcd96b !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .print-area .ss-table th, .print-area .ss-table td { padding: 4px 6px; font-size: 12px; }
 }
+
+.sx-edit-td { padding: 2px 4px !important; }
+.sx-edit-td .btn { min-height: 28px; padding: 2px 10px; font-size: 12px; }

@@ -10,7 +10,7 @@ const stmtPeriod = {}; // الفترة المختارة لكل طرف: { 'custom
 const STMT_MODE_KEY = 'fabricOffice.stmtMode';
 function stmtMode() { try { return localStorage.getItem(STMT_MODE_KEY) === 'detail' ? 'detail' : 'simple'; } catch (e) { return 'simple'; } }
 function setStmtMode(m) { try { localStorage.setItem(STMT_MODE_KEY, m); } catch (e) { /* مش مهم */ } }
-const stmtBodyHtml = d => (stmtMode() === 'detail' ? statementHtml(d) : statementSimpleHtml(d));
+const stmtBodyHtml = (d, opts) => (stmtMode() === 'detail' ? statementHtml(d, opts) : statementSimpleHtml(d, opts));
 const stmtImageBlob = d => (stmtMode() === 'detail' ? statementImageBlob(d) : statementSimpleImageBlob(d));
 
 /* ---------- البيانات ----------
@@ -24,23 +24,24 @@ function statementData(kind, id, from = '', to = '') {
 
   (isC ? db.sales : db.purchases).forEach(inv => {
     if ((isC ? inv.customerId : inv.supplierId) !== id) return;
+    const src = `${isC ? 'sale' : 'purchase'}:${inv.id}`;
     inv.lines.forEach(l => push({ date: inv.date, ref: inv.no, type: isC ? 'مبيعات' : 'مشتريات', item: l.name, grade: isC ? lineGrade(l) : '',
-      meters: lineMeters(l), price: num(l.price), inc: lineTotal(l), col: 'goods', cat: 'sale' }));
-    if (num(inv.shipping)) push({ date: inv.date, ref: inv.no, type: 'شحن / مشال', inc: num(inv.shipping), col: 'goods', cat: 'ship' });
-    if (num(inv.discount)) push({ date: inv.date, ref: inv.no, type: 'خصم على الفاتورة', dec: num(inv.discount), col: 'pay', cat: 'discount' });
+      meters: lineMeters(l), price: num(l.price), inc: lineTotal(l), col: 'goods', cat: 'sale', src }));
+    if (num(inv.shipping)) push({ date: inv.date, ref: inv.no, type: 'شحن / مشال', inc: num(inv.shipping), col: 'goods', cat: 'ship', src });
+    if (num(inv.discount)) push({ date: inv.date, ref: inv.no, type: 'خصم على الفاتورة', dec: num(inv.discount), col: 'pay', cat: 'discount', src });
     if (num(inv.paid)) push({ date: inv.date, ref: inv.no, type: isC ? 'سداد مع الفاتورة' : 'دفعة مع الفاتورة', item: accountName(inv.paidAccount || 'cash'),
-      dec: num(inv.paid), col: 'pay', cat: 'pay', acc: inv.paidAccount || 'cash' });
+      dec: num(inv.paid), col: 'pay', cat: 'pay', acc: inv.paidAccount || 'cash', src });
   });
   db.payments.forEach(p => {
     if (p.party !== kind || p.partyId !== id) return;
     push({ date: p.date, type: isC ? 'سداد' : 'دفعة للمورد', item: accountName(p.accountId || 'cash') + (p.note ? ` — ${p.note}` : ''),
-      dec: num(p.amount), col: 'pay', cat: 'pay', acc: p.accountId || 'cash' });
+      dec: num(p.amount), col: 'pay', cat: 'pay', acc: p.accountId || 'cash', src: `pay:${p.id}` });
   });
   db.adjustments.forEach(a => {
     if (a.party !== kind || a.partyId !== id) return;
     const e = adjustmentEffect(a, kind);
-    if (e >= 0) push({ date: a.date, type: 'قيد مدين', item: a.note || '', inc: e, col: 'goods', cat: 'adjInc' });
-    else push({ date: a.date, type: isC ? 'خصم مسموح به' : 'قيد', item: a.note || '', dec: -e, col: 'pay', cat: 'adjDec' });
+    if (e >= 0) push({ date: a.date, type: 'قيد مدين', item: a.note || '', inc: e, col: 'goods', cat: 'adjInc', src: `adj:${a.id}` });
+    else push({ date: a.date, type: isC ? 'خصم مسموح به' : 'قيد', item: a.note || '', dec: -e, col: 'pay', cat: 'adjDec', src: `adj:${a.id}` });
   });
   db.returns.forEach(r => {
     if (r.kind !== (isC ? 'sale' : 'purchase') || r.partyId !== id) return;
@@ -109,8 +110,20 @@ function periodText(d) {
   return 'كل الحركات';
 }
 
+/* ---------- زرار التعديل جنب الحركة (على الشاشة بس، مش في الطباعة) ---------- */
+function editCellMaker(on) {
+  const seen = new Set();
+  return r => {
+    if (!on) return '';
+    if (!r || !r.src || seen.has(r.src)) return '<td></td>';
+    seen.add(r.src);
+    return `<td class="sx-edit-td"><button type="button" class="btn btn-sm" data-src="${r.src}" title="تعديل">تعديل</button></td>`;
+  };
+}
+
 /* ---------- HTML (الشاشة والطباعة) ---------- */
-function statementHtml(d) {
+function statementHtml(d, opts = {}) {
+  const E = !!opts.edit, ed = editCellMaker(E), th0 = E ? '<th></th>' : '', td0 = E ? '<td></td>' : '';
   const S = statementSummary(d);
   const cell = v => (v ? fmt(v) : '');
   const kv = rows => rows.map(([k, v]) => `<div class="sx-kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
@@ -128,26 +141,26 @@ function statementHtml(d) {
     </div>
     <div class="table-wrap"><table class="table compact sx-table">
       <thead>
-        <tr class="sx-groups"><th colspan="5"></th><th colspan="3" class="g-goods">البضاعة</th><th colspan="3" class="g-ret">المرتجع</th><th class="g-pay"></th><th></th></tr>
+        <tr class="sx-groups"><th colspan="5"></th><th colspan="3" class="g-goods">البضاعة</th><th colspan="3" class="g-ret">المرتجع</th><th class="g-pay"></th><th></th>${th0}</tr>
         <tr><th>التاريخ</th><th>رقم الإذن</th><th>البيان</th><th>الصنف</th><th>الدرجة</th>
           <th class="g-goods">متر</th><th class="g-goods">سعر</th><th class="g-goods">قيمة</th>
           <th class="g-ret">متر</th><th class="g-ret">سعر</th><th class="g-ret">قيمة</th>
-          <th class="g-pay">دفعات</th><th>الرصيد</th></tr>
+          <th class="g-pay">دفعات</th><th>الرصيد</th>${th0}</tr>
       </thead>
       <tbody>
-        ${d.prev || d.from ? `<tr class="sx-prev"><td></td><td></td><td>الرصيد السابق</td><td colspan="9"></td><td><b>${esc(S.debitSide[0][1])}</b></td></tr>` : ''}
+        ${d.prev || d.from ? `<tr class="sx-prev"><td></td><td></td><td>الرصيد السابق</td><td colspan="9"></td><td><b>${esc(S.debitSide[0][1])}</b></td>${td0}</tr>` : ''}
         ${d.rows.map(r => `<tr class="sx-${r.col}">
           <td>${fmtDate(r.date)}</td><td>${esc(r.ref)}</td><td>${esc(r.type)}</td><td>${esc(r.item)}</td><td>${esc(r.grade)}</td>
           ${r.col === 'goods' ? `<td>${cell(r.meters)}</td><td>${cell(r.price)}</td><td class="num">${cell(r.inc)}</td>` : '<td></td><td></td><td></td>'}
           ${r.col === 'ret' ? `<td>${cell(r.meters)}</td><td>${cell(r.price)}</td><td class="num">${cell(r.dec)}</td>` : '<td></td><td></td><td></td>'}
           <td class="num">${r.col === 'pay' ? cell(r.dec) : ''}</td>
-          <td><b>${r.side.side ? `${fmt(r.side.amount)} <small class="side ${r.side.side}">${SIDE_LABEL[r.side.side]}</small>` : '<small class="muted">خالص</small>'}</b></td>
-        </tr>`).join('') || `<tr><td colspan="13" class="muted">مفيش حركات في الفترة دي</td></tr>`}
+          <td><b>${r.side.side ? `${fmt(r.side.amount)} <small class="side ${r.side.side}">${SIDE_LABEL[r.side.side]}</small>` : '<small class="muted">خالص</small>'}</b></td>${ed(r)}
+        </tr>`).join('') || `<tr><td colspan="${E ? 14 : 13}" class="muted">مفيش حركات في الفترة دي</td></tr>`}
       </tbody>
       <tfoot><tr><td colspan="5"><b>الإجمالي</b></td>
         <td>${cell(round2(t.goodsMeters))}</td><td></td><td class="num">${cell(round2(t.goods))}</td>
         <td>${cell(round2(t.retMeters))}</td><td></td><td class="num">${cell(round2(t.ret))}</td>
-        <td class="num">${cell(round2(t.pay))}</td><td><b>${esc(S.endTxt)}</b></td></tr></tfoot>
+        <td class="num">${cell(round2(t.pay))}</td><td><b>${esc(S.endTxt)}</b></td>${td0}</tr></tfoot>
     </table></div>
   </div>`;
 }
@@ -178,7 +191,7 @@ function openStatement(kind, id) {
       <button class="btn" data-close>إغلاق</button>
     </div>`, { xl: true });
   const draw = () => {
-    $('#sxBody').innerHTML = stmtBodyHtml(statementData(kind, id, per.from, per.to));
+    $('#sxBody').innerHTML = stmtBodyHtml(statementData(kind, id, per.from, per.to), { edit: can('edit') });
     $$('.sx-tools [data-mode]').forEach(b => b.classList.toggle('btn-primary', b.dataset.mode === stmtMode()));
   };
   $$('.sx-tools [data-mode]').forEach(b => { b.onclick = () => { setStmtMode(b.dataset.mode); draw(); }; });
@@ -194,6 +207,16 @@ function openStatement(kind, id) {
     if (r === '3m') { dt.setMonth(dt.getMonth() - 3); per.from = dt.toISOString().slice(0, 10); per.to = ''; }
     $('#sxFrom').value = per.from; $('#sxTo').value = per.to; draw();
   }; });
+  // تعديل حركة من الكشف نفسه، وبعد الحفظ نرجع للكشف
+  const back = () => openStatement(kind, id);
+  $('#sxBody').onclick = e => {
+    const b = e.target.closest('[data-src]'); if (!b) return;
+    const [t, sid] = b.dataset.src.split(':');
+    if (t === 'pay') openPaymentForm(kind, sid, null, back);
+    if (t === 'adj') openAdjustmentForm(sid, { back });
+    if (t === 'sale') openSaleForm(sid);
+    if (t === 'purchase') openPurchaseForm(sid);
+  };
   if ($('#stmtAdj')) $('#stmtAdj').onclick = () => openAdjustmentForm(null, { party: kind, partyId: id, back: () => openStatement(kind, id) });
   $('#stmtPrint').onclick = () => printHtml(`${printHeader(`<h2>كشف حساب</h2><p>${fmtDate(todayISO())}</p>`)}${stmtBodyHtml(statementData(kind, id, per.from, per.to))}`);
   $('#stmtWa').onclick = async () => {
@@ -385,14 +408,15 @@ function statementSimpleRows(d) {
     meters: r.cat === 'sale' || r.cat === 'return' ? r.meters : 0,
     price: r.cat === 'sale' || r.cat === 'return' ? r.price : 0,
     // للعميل: مدين = اللي عليه، دائن = اللي سدده. للمورد بالعكس
-    debit: d.isC ? r.inc : r.dec, credit: d.isC ? r.dec : r.inc, balance: r.balance, side: r.side,
+    debit: d.isC ? r.inc : r.dec, credit: d.isC ? r.dec : r.inc, balance: r.balance, side: r.side, src: r.src,
   }));
 }
 
 const simpleHeads = d => (d.isC ? ['مدين (عليه)', 'دائن (سداد)'] : ['مدين (سداد)', 'دائن (ليه)']);
 const balTxt = (kind, v) => { const x = balanceSide(kind, v); return x.side ? `${fmt(x.amount)} ${SIDE_LABEL[x.side]}` : 'خالص'; };
 
-function statementSimpleHtml(d) {
+function statementSimpleHtml(d, opts = {}) {
+  const E = !!opts.edit, ed = editCellMaker(E), th0 = E ? '<th></th>' : '', td0 = E ? '<td></td>' : '';
   const rows = statementSimpleRows(d);
   const [hD, hC] = simpleHeads(d);
   const cell = v => (v ? fmt(v) : '-');
@@ -401,14 +425,14 @@ function statementSimpleHtml(d) {
   return `<div class="ss">
     <div class="ss-title">${d.isC ? 'العميل' : 'المورد'}: ${esc(d.party.name || '')}<small>${esc(S.periodTxt)}</small></div>
     <div class="table-wrap"><table class="table compact ss-table">
-      <thead><tr><th>م</th><th>التاريخ</th><th>البيان</th><th>عدد الأمتار</th><th>السعر</th><th>${hD}</th><th>${hC}</th><th>الرصيد</th></tr></thead>
+      <thead><tr><th>م</th><th>التاريخ</th><th>البيان</th><th>عدد الأمتار</th><th>السعر</th><th>${hD}</th><th>${hC}</th><th>الرصيد</th>${th0}</tr></thead>
       <tbody>
-        <tr class="ss-open"><td>0</td><td></td><td>رصيد أول المدة</td><td>-</td><td>-</td><td>-</td><td>-</td><td>${esc(balTxt(d.kind, d.prev))}</td></tr>
+        <tr class="ss-open"><td>0</td><td></td><td>رصيد أول المدة</td><td>-</td><td>-</td><td>-</td><td>-</td><td>${esc(balTxt(d.kind, d.prev))}</td>${td0}</tr>
         ${rows.map((r, i) => `<tr><td class="ss-n">${i + 1}</td><td>${fmtDate(r.date)}</td><td class="ss-desc">${esc(r.desc)}</td>
           <td>${r.meters ? fmt(r.meters) : ''}</td><td>${r.price ? fmt(r.price) : ''}</td>
-          <td>${cell(r.debit)}</td><td class="ss-credit">${r.credit ? fmt(r.credit) : ''}</td><td class="ss-bal">${esc(balTxt(d.kind, r.balance))}</td></tr>`).join('')}
+          <td>${cell(r.debit)}</td><td class="ss-credit">${r.credit ? fmt(r.credit) : ''}</td><td class="ss-bal">${esc(balTxt(d.kind, r.balance))}</td>${ed(r)}</tr>`).join('')}
       </tbody>
-      <tfoot><tr><td></td><td></td><td>الإجمالي</td><td></td><td></td><td>${fmt(round2(totD))}</td><td class="ss-credit">${fmt(round2(totC))}</td><td>${esc(balTxt(d.kind, d.end))}</td></tr></tfoot>
+      <tfoot><tr><td></td><td></td><td>الإجمالي</td><td></td><td></td><td>${fmt(round2(totD))}</td><td class="ss-credit">${fmt(round2(totC))}</td><td>${esc(balTxt(d.kind, d.end))}</td>${td0}</tr></tfoot>
     </table></div>
     <p class="ss-end">${d.to ? 'الرصيد في آخر الفترة' : 'الرصيد الحالي'}: <b>${esc(S.endMoney)}</b></p>
   </div>`;
