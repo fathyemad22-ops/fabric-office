@@ -111,20 +111,25 @@ function openStatement(kind, id) {
   openModal(`كشف حساب: ${p.name}`, `${table}${summary}
     <div class="form-actions">
       <button class="btn btn-primary" id="stmtPrint">طباعة</button>
-      <button class="btn btn-wa" id="stmtWa">إرسال الرصيد واتساب</button>
+      <button class="btn btn-wa" id="stmtWa">إرسال كشف الحساب واتساب</button>
       ${can('payments') ? '<button class="btn" id="stmtAdj">+ قيد مدين / دائن</button>' : ''}
       <button class="btn" data-close>إغلاق</button>
     </div>`, { wide: true });
   if ($('#stmtAdj')) $('#stmtAdj').onclick = () => openAdjustmentForm(null, { party: kind, partyId: id, back: () => openStatement(kind, id) });
   $('#stmtPrint').onclick = () => printHtml(`${printHeader(`<h2>كشف حساب</h2><p>${fmtDate(todayISO())}</p>`)}<p class="p-party">${isC ? 'العميل' : 'المورد'}: <b>${esc(p.name)}</b></p>${table}${summary}`);
-  $('#stmtWa').onclick = () => {
+  $('#stmtWa').onclick = async () => {
+    if (!p.phone) toast('مفيش رقم تليفون مسجل — اختار الرقم من واتساب', 'error');
+    // كشف الحساب بيتبعت صورة، ولو مينفعش (نسخة التطبيق القديمة) بيتبعت كلام زي الأول
+    let sent = false;
+    try { sent = await shareStatementImage(kind, id); } catch (e) { console.error(e); }
+    if (sent) return;
     const cur = db.settings.currency;
     const last = rows.slice(-8).map(r => `${fmtDate(r.date)} | ${r.desc} | ${r.debit ? 'مدين ' + fmt(r.debit) : 'دائن ' + fmt(r.credit)}`);
     const text = [`*${db.settings.shopName}*`, `كشف حساب: ${p.name}`, '', ...(last.length ? ['آخر الحركات:', ...last, ''] : []),
       `إجمالي المدين: ${fmt(totDebit)} ${cur}`, `إجمالي الدائن: ${fmt(totCredit)} ${cur}`,
       `*الرصيد: ${bs.side ? `${fmt(bs.amount)} ${cur} ${SIDE_LABEL[bs.side]}` : 'خالص'}*`,
       isC && bal > 0 ? 'برجاء التكرم بسداد المستحق. شكراً لحضرتك 🌹' : ''].filter(x => x !== '').join('\n');
-    if (!p.phone) toast('مفيش رقم تليفون مسجل — اختار الرقم من واتساب', 'error');
+    if (window.AndroidBridge) toast('عشان كشف الحساب يتبعت صورة نزّل النسخة الجديدة من التطبيق — اتبعت كلام المرة دي');
     openWhatsApp(p.phone, text);
   };
 }
