@@ -488,7 +488,39 @@ function resizeBolts(bolts, fabricId, n, len) {
   n = Math.max(0, Math.min(1000, parseInt(n, 10) || 0));
   if (bolts.length > n) bolts.length = n;
   while (bolts.length < n) bolts.push({ no: nextBoltNo(fabricId, bolts.map(b => b.no)), length: len !== undefined ? len : (uniformLength(bolts) || '') });
+  // لو كاتب مجموع الأمتار، بيتوزع تاني على العدد الجديد
+  if (bolts.mTotal > 0) spreadTotal(bolts, bolts.mTotal);
   return bolts;
+}
+
+// مجموع الأمتار بيتقسم على التوبات بالتساوي، وآخر توب بياخد الكسر اللي فاضل
+function spreadTotal(bolts, total) {
+  const n = bolts.length;
+  if (!n || !(total > 0)) return bolts;
+  const per = Math.floor(total * 100 / n) / 100;
+  bolts.forEach((b, i) => { b.length = i < n - 1 ? per : round2(total - per * (n - 1)); });
+  return bolts;
+}
+const boltsMeters = bolts => round2(bolts.reduce((a, b) => a + num(b.length), 0));
+
+// تحديث خانات العدد والطول والمجموع (ما عدا اللي بتكتب فيها)
+function syncBoltFields(root, bolts) {
+  const cnt = $('[data-k=count]', root);
+  if (cnt && document.activeElement !== cnt) cnt.value = bolts.length;
+  const len = $('[data-k=len]', root);
+  if (len && document.activeElement !== len) { const u = uniformLength(bolts); len.value = u; len.placeholder = bolts.length > 1 && u === '' ? 'مختلف' : 'مثلاً 50'; }
+  const tot = $('[data-k=mtotal]', root);
+  if (tot && document.activeElement !== tot) tot.value = boltsMeters(bolts) || '';
+}
+
+// التعامل مع الكتابة في خانات المحرر. بترجع true لو الخانة تبعه
+function boltEditorInput(bolts, fabricId, el) {
+  const k = el.dataset.k;
+  if (k === 'count') { if (el.value === '') return false; resizeBolts(bolts, fabricId, el.value); return true; }
+  if (k === 'len') { bolts.mTotal = 0; bolts.forEach(b => { b.length = el.value; }); return true; }
+  if (k === 'mtotal') { bolts.mTotal = num(el.value); spreadTotal(bolts, bolts.mTotal); return true; }
+  if (el.dataset.b !== undefined) { bolts.mTotal = 0; bolts[+el.dataset.b][el.dataset.f] = el.value; return true; }
+  return false;
 }
 
 function boltEditorHtml(bolts, unit, open, idx) {
@@ -498,6 +530,9 @@ function boltEditorHtml(bolts, unit, open, idx) {
       ${stepperHtml(bolts.length)}
       <label class="field len-field"><span>طول التوب (${esc(unit)})</span>
         <input type="number" step="any" min="0" data-k="len" value="${u}" placeholder="${mixed ? 'مختلف' : 'مثلاً 50'}"></label>
+      <span class="bolt-or muted small">أو</span>
+      <label class="field len-field"><span>مجموع ال${esc(unit === 'متر' ? 'أمتار' : unit)}</span>
+        <input type="number" step="any" min="0" data-k="mtotal" value="${boltsMeters(bolts) || ''}" placeholder="مثلاً 1250"></label>
     </div>
     <div class="details-slot">${bolts.length ? `
       <details class="bolt-details" data-i="${idx}" ${open ? 'open' : ''}>
@@ -591,10 +626,7 @@ function openPurchaseForm(id) {
   function refreshCard(card, redrawDetails = true) {
     const i = +card.dataset.i; const l = lines[i]; const f = byId(db.fabrics, l.fabricId);
     $('.line-sum', card).innerHTML = sumHtml(l);
-    const cnt = $('[data-k=count]', card);
-    if (cnt && document.activeElement !== cnt) cnt.value = l.bolts.length;
-    const len = $('[data-k=len]', card);
-    if (len && document.activeElement !== len) { const u = uniformLength(l.bolts); len.value = u; len.placeholder = l.bolts.length > 1 && u === '' ? 'مختلف' : 'مثلاً 50'; }
+    syncBoltFields(card, l.bolts);
     if (redrawDetails && f) {
       const tmp = document.createElement('div'); tmp.innerHTML = boltEditorHtml(l.bolts, f.unit, l.open, i);
       $('.details-slot', card).replaceWith($('.details-slot', tmp));
@@ -640,9 +672,7 @@ function openPurchaseForm(id) {
     const l = lines[card.dataset.i];
     const k = e.target.dataset.k;
     if (k === 'price') { l.price = e.target.value; refreshCard(card, false); }
-    if (k === 'count' && e.target.value !== '') { resizeBolts(l.bolts, l.fabricId, e.target.value); refreshCard(card); }
-    if (k === 'len') { l.bolts.forEach(b => { b.length = e.target.value; }); refreshCard(card); }
-    if (e.target.dataset.b !== undefined) { l.bolts[+e.target.dataset.b][e.target.dataset.f] = e.target.value; refreshCard(card, false); }
+    if (boltEditorInput(l.bolts, l.fabricId, e.target)) refreshCard(card, e.target.dataset.b === undefined);
   });
   box.addEventListener('toggle', e => {
     if (e.target.matches && e.target.matches('.bolt-details')) lines[e.target.dataset.i].open = e.target.open;

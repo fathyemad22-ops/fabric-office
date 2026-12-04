@@ -293,18 +293,17 @@ function openBoltsModal(fabricId, showList = false) {
     const tmp = document.createElement('div');
     tmp.innerHTML = boltEditorHtml(bolts, f.unit, state.open, 0);
     $('.details-slot', ed).replaceWith($('.details-slot', tmp));
-    const cnt = $('[data-k=count]', ed); if (document.activeElement !== cnt) cnt.value = bolts.length;
-    const len = $('[data-k=len]', ed);
-    if (document.activeElement !== len) { const u = uniformLength(bolts); len.value = u; len.placeholder = bolts.length > 1 && u === '' ? 'مختلف' : 'مثلاً 50'; }
+    syncBoltFields(ed, bolts);
     let tot = $('.add-total', ed);
     if (!tot) { tot = document.createElement('p'); tot.className = 'add-total'; ed.appendChild(tot); }
     tot.innerHTML = bolts.length ? `هيتضاف <b>${bolts.length} توب</b> — ${fmt(bolts.reduce((x, y) => x + num(y.length), 0))} ${esc(f.unit)}` : '';
   };
   ed.addEventListener('input', e => {
-    const k = e.target.dataset.k;
-    if (k === 'count' && e.target.value !== '') { resizeBolts(bolts, fabricId, e.target.value); refresh(); }
-    if (k === 'len') { bolts.forEach(b => { b.length = e.target.value; }); refresh(); }
-    if (e.target.dataset.b !== undefined) { bolts[+e.target.dataset.b][e.target.dataset.f] = e.target.value; const t = $('.add-total', ed); if (t) t.innerHTML = `هيتضاف <b>${bolts.length} توب</b> — ${fmt(bolts.reduce((x, y) => x + num(y.length), 0))} ${esc(f.unit)}`; }
+    if (e.target.dataset.b !== undefined) {
+      boltEditorInput(bolts, fabricId, e.target);
+      syncBoltFields(ed, bolts);
+      const t = $('.add-total', ed); if (t) t.innerHTML = `هيتضاف <b>${bolts.length} توب</b> — ${fmt(boltsMeters(bolts))} ${esc(f.unit)}`;
+    } else if (boltEditorInput(bolts, fabricId, e.target)) refresh();
   });
   ed.addEventListener('click', e => {
     const t = e.target.closest('button'); if (!t) return;
