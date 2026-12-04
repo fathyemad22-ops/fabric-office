@@ -289,6 +289,25 @@ function supplierBalance(id) {
   return round2(b);
 }
 
+/* ---------- نفس الشخص عميل ومورد في نفس الوقت ----------
+   العميل فيه linkedSupplierId والمورد فيه linkedCustomerId (الاتنين بيتسجلوا مع بعض) */
+const LINK_FIELD = { customer: 'linkedSupplierId', supplier: 'linkedCustomerId' };
+const otherKind = kind => (kind === 'customer' ? 'supplier' : 'customer');
+function linkedParty(kind, id) {
+  const p = byId(kind === 'customer' ? db.customers : db.suppliers, id);
+  const lid = p && p[LINK_FIELD[kind]];
+  if (!lid) return null;
+  const o = byId(kind === 'customer' ? db.suppliers : db.customers, lid);
+  return o && o[LINK_FIELD[otherKind(kind)]] === id ? o : null;
+}
+// الرصيد الصافي بعد المقاصة (من ناحية الطرف ده): للعميل موجب = عليه، للمورد موجب = له
+function netBalance(kind, id) {
+  const own = kind === 'customer' ? customerBalance(id) : supplierBalance(id);
+  const o = linkedParty(kind, id);
+  if (!o) return own;
+  return round2(own - (kind === 'customer' ? supplierBalance(o.id) : customerBalance(o.id)));
+}
+
 /* رصيد الطرف بالمعنى المحاسبي: { amount, side: 'debit' | 'credit' | '' } */
 function balanceSide(kind, bal) {
   if (!bal) return { amount: 0, side: '' };

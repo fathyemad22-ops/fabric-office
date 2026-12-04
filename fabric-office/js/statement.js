@@ -16,9 +16,8 @@ const stmtImageBlob = d => (stmtMode() === 'detail' ? statementImageBlob(d) : st
 /* ---------- البيانات ----------
    كل حركة: inc = بتزود المستحق (بضاعة / شحن / قيد مدين / رد مبلغ)، dec = بتقلله (مرتجع / دفعة / خصم)
    col = العمود اللي القيمة بتظهر فيه: 'goods' | 'ret' | 'pay' */
-function statementData(kind, id, from = '', to = '') {
+function partyEvents(kind, id) {
   const isC = kind === 'customer';
-  const party = byId(isC ? db.customers : db.suppliers, id) || {};
   const ev = [];
   const push = o => ev.push(Object.assign({ date: '', ref: '', type: '', item: '', grade: '', meters: 0, price: 0, inc: 0, dec: 0, col: 'goods', cat: '' }, o, { seq: ev.length }));
 
@@ -50,9 +49,30 @@ function statementData(kind, id, from = '', to = '') {
     if (num(r.refund)) push({ date: r.date, ref: r.no, type: isC ? 'رد مبلغ للعميل' : 'رد مبلغ من المورد', item: accountName(r.refundAccount || 'cash'),
       inc: num(r.refund), col: 'goods', cat: 'refund' });
   });
+  return ev;
+}
+
+// merge = true: لو الشخص ده مربوط بحساب تاني (عميل ↔ مورد) الحسابين بيتجمعوا في كشف واحد
+function statementData(kind, id, from = '', to = '', merge = true) {
+  const isC = kind === 'customer';
+  const party = byId(isC ? db.customers : db.suppliers, id) || {};
+  const other = merge ? linkedParty(kind, id) : null;
+  const ev = partyEvents(kind, id);
+  let opening = num(party.opening);
+  if (other) {
+    // حركات الحساب التاني بتتقلب: اللي بيزود حسابه هناك بيقلل حسابه هنا
+    const oLabel = { sale: isC ? 'مشتريات منه' : 'مبيعات له', pay: isC ? 'دفعة له' : 'سداد منه', return: isC ? 'مرتجع ليه' : 'مرتجع منه' };
+    partyEvents(otherKind(kind), other.id).forEach(e => {
+      ev.push(Object.assign({}, e, {
+        inc: e.dec, dec: e.inc, col: e.dec ? 'goods' : 'pay', cat: 'x' + e.cat, other: true,
+        type: oLabel[e.cat] || `${e.type} (${isC ? 'حسابه كمورد' : 'حسابه كعميل'})`, grade: '', seq: ev.length,
+      }));
+    });
+    opening -= num(other.opening);
+  }
   ev.sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
 
-  let prev = num(party.opening);
+  let prev = opening;
   const rows = [];
   ev.forEach(e => {
     if (from && e.date < from) { prev += e.inc - e.dec; return; }
@@ -64,8 +84,9 @@ function statementData(kind, id, from = '', to = '') {
   rows.forEach(r => { bal = round2(bal + r.inc - r.dec); r.balance = bal; r.side = balanceSide(kind, bal); });
 
   // الملخص
-  const sum = { byGrade: {}, metersByGrade: {}, ship: 0, adjInc: 0, refund: 0, retValue: 0, retMeters: 0, discount: 0, payByAcc: {}, goods: 0, ret: 0, pay: 0, goodsMeters: 0 };
+  const sum = { byGrade: {}, metersByGrade: {}, ship: 0, adjInc: 0, refund: 0, retValue: 0, retMeters: 0, discount: 0, payByAcc: {}, goods: 0, ret: 0, pay: 0, goodsMeters: 0, xInc: 0, xDec: 0 };
   rows.forEach(r => {
+    if (r.other) { sum.xInc += r.inc; sum.xDec += r.dec; if (r.col === 'goods') sum.goods += r.inc; else sum.pay += r.dec; return; }
     if (r.col === 'goods') sum.goods += r.inc;
     if (r.col === 'ret') sum.ret += r.dec;
     if (r.col === 'pay') sum.pay += r.dec;
@@ -82,7 +103,7 @@ function statementData(kind, id, from = '', to = '') {
     if (r.cat === 'discount' || r.cat === 'adjDec') sum.discount += r.dec;
     if (r.cat === 'pay') sum.payByAcc[r.acc] = (sum.payByAcc[r.acc] || 0) + r.dec;
   });
-  return { kind, isC, party, from, to, rows, prev, end: bal, sum };
+  return { kind, isC, party, other, from, to, rows, prev, end: bal, sum };
 }
 
 /* ---------- عناوين الملخص (مشتركة بين الشاشة والصورة) ---------- */
@@ -98,6 +119,10 @@ function statementSummary(d) {
     .concat([['مرتجعات', sum.retValue ? fmt(sum.retValue) : '-'], [isC ? 'خصم مسموح به' : 'خصومات', sum.discount ? fmt(sum.discount) : '-']]);
   const qty = (isC ? GRADES : Object.keys(sum.metersByGrade)).map(g => [isC ? `مبيعات ${g}` : 'المشتريات', sum.metersByGrade[g] ? fmt(sum.metersByGrade[g]) : '-'])
     .concat([['مرتجعات', sum.retMeters ? fmt(sum.retMeters) : '-'], [isC ? 'صافي الكمية المباعة' : 'صافي الكمية', fmt(round2(sum.goodsMeters - sum.retMeters))]]);
+  if (d.other) {
+    debitSide.push([isC ? 'دفعات ومرتجعات ليه' : 'سداد ومرتجعات منه', sum.xInc ? fmt(round2(sum.xInc)) : '-']);
+    creditSide.push([isC ? 'بضاعة اشتريناها منه' : 'بضاعة بعناهاله', sum.xDec ? fmt(round2(sum.xDec)) : '-']);
+  }
   const eb = balanceSide(d.kind, d.end);
   const endMoney = eb.side ? `${fmt(eb.amount)} ${db.settings.currency} ${SIDE_LABEL[eb.side]}` : 'خالص';
   return { debitSide, creditSide, qty, endTxt: sideTxt(d.end), endMoney, periodTxt: periodText(d) };
@@ -175,7 +200,9 @@ function openStatement(kind, id) {
   const p = byId(isC ? db.customers : db.suppliers, id);
   if (!p) return;
   const key = `${kind}:${id}`;
-  const per = stmtPeriod[key] = stmtPeriod[key] || { from: '', to: '' };
+  const per = stmtPeriod[key] = stmtPeriod[key] || { from: '', to: '', merge: true };
+  const other = linkedParty(kind, id);
+  const data = () => statementData(kind, id, per.from, per.to, per.merge !== false);
   openModal(`كشف حساب: ${p.name}`, `
     <div class="toolbar sx-tools">
       <label class="inline-field">من <input type="date" id="sxFrom" value="${per.from}"></label>
@@ -185,6 +212,7 @@ function openStatement(kind, id) {
       <button class="btn btn-sm" data-range="3m">آخر 3 شهور</button>
       <button class="btn btn-sm" data-range="year">السنة دي</button>
       <span class="spacer"></span>
+      ${other ? `<label class="inline-field sx-merge" title="${isC ? 'حسابه كمورد' : 'حسابه كعميل'}: ${esc(other.name)}"><input type="checkbox" id="sxMerge" ${per.merge !== false ? 'checked' : ''}> مع حسابه ك${isC ? 'مورد' : 'عميل'}</label>` : ''}
       ${can('parties') ? `<label class="inline-field">اللقب <input id="sxTitle" list="sxTitles" value="${esc(partyTitle(kind, p))}" size="8" aria-label="اللقب في كشف الحساب"></label>
       <datalist id="sxTitles">${PARTY_TITLES.concat(['المورد']).map(t => `<option value="${t}">`).join('')}</datalist>` : ''}
       <div class="seg" role="group" aria-label="شكل الكشف"><button type="button" class="btn btn-sm" data-mode="simple">مختصر</button><button type="button" class="btn btn-sm" data-mode="detail">تفصيلي</button></div>
@@ -197,7 +225,7 @@ function openStatement(kind, id) {
       <button class="btn" data-close>إغلاق</button>
     </div>`, { xl: true });
   const draw = () => {
-    $('#sxBody').innerHTML = stmtBodyHtml(statementData(kind, id, per.from, per.to), { edit: can('edit') });
+    $('#sxBody').innerHTML = stmtBodyHtml(data(), { edit: can('edit') });
     $$('.sx-tools [data-mode]').forEach(b => b.classList.toggle('btn-primary', b.dataset.mode === stmtMode()));
   };
   $$('.sx-tools [data-mode]').forEach(b => { b.onclick = () => { setStmtMode(b.dataset.mode); draw(); }; });
@@ -207,6 +235,7 @@ function openStatement(kind, id) {
     if (v === partyTitle(kind, p)) return;
     p.title = v; saveDB(); toast('اتحفظ اللقب'); draw();
   };
+  if ($('#sxMerge')) $('#sxMerge').onchange = e => { per.merge = e.target.checked; draw(); };
   draw();
   $('#sxFrom').onchange = e => { per.from = e.target.value; draw(); };
   $('#sxTo').onchange = e => { per.to = e.target.value; draw(); };
@@ -224,16 +253,16 @@ function openStatement(kind, id) {
   $('#sxBody').onclick = e => {
     const b = e.target.closest('[data-src]'); if (!b) return;
     const [t, sid] = b.dataset.src.split(':');
-    if (t === 'pay') openPaymentForm(kind, sid, null, back);
+    if (t === 'pay') { const pm = byId(db.payments, sid); openPaymentForm(pm ? pm.party : kind, sid, null, back); }
     if (t === 'adj') openAdjustmentForm(sid, { back });
     if (t === 'sale') openSaleForm(sid);
     if (t === 'purchase') openPurchaseForm(sid);
   };
   if ($('#stmtAdj')) $('#stmtAdj').onclick = () => openAdjustmentForm(null, { party: kind, partyId: id, back: () => openStatement(kind, id) });
-  $('#stmtPrint').onclick = () => printHtml(`${stmtMode() === 'detail' ? printHeader(`<h2>كشف حساب</h2><p>${fmtDate(todayISO())}</p>`) : ''}${stmtBodyHtml(statementData(kind, id, per.from, per.to))}`);
+  $('#stmtPrint').onclick = () => printHtml(`${stmtMode() === 'detail' ? printHeader(`<h2>كشف حساب</h2><p>${fmtDate(todayISO())}</p>`) : ''}${stmtBodyHtml(data())}`);
   $('#stmtWa').onclick = async () => {
     if (!p.phone) toast('مفيش رقم تليفون مسجل — اختار الرقم من واتساب', 'error');
-    const d = statementData(kind, id, per.from, per.to);
+    const d = data();
     let sent = false;
     try { sent = await shareImageBlob(await stmtImageBlob(d), `كشف-حساب-${p.name}.png`, p.phone, `كشف حساب: ${p.name} — ${db.settings.shopName}`); }
     catch (e) { console.error(e); }
@@ -421,21 +450,23 @@ const statementImageBlob = d => canvasBlob(1500, ctx => drawStatementImage(ctx, 
 function simpleDesc(r) {
   if (r.cat === 'sale') return r.item + (r.grade && r.grade !== 'أولى' ? ` (${r.grade})` : '');
   if (r.cat === 'return') return `مرتجع: ${r.item}${r.grade && r.grade !== 'أولى' ? ` (${r.grade})` : ''}`;
+  if (r.cat === 'xsale' || r.cat === 'xreturn') return `${r.type}: ${r.item}`;
   if (r.cat === 'pay') return r.item || r.type;
+  if (r.cat === 'xpay') return `${r.type} — ${r.item}`;
   return r.type + (r.item ? ` — ${r.item}` : '');
 }
 
 function statementSimpleRows(d) {
   return d.rows.map(r => ({
     date: r.date, desc: simpleDesc(r),
-    meters: r.cat === 'sale' || r.cat === 'return' ? r.meters : 0,
-    price: r.cat === 'sale' || r.cat === 'return' ? r.price : 0,
+    meters: ['sale', 'return', 'xsale', 'xreturn'].includes(r.cat) ? r.meters : 0,
+    price: ['sale', 'return', 'xsale', 'xreturn'].includes(r.cat) ? r.price : 0,
     // للعميل: مدين = اللي عليه، دائن = اللي سدده. للمورد بالعكس
     debit: d.isC ? r.inc : r.dec, credit: d.isC ? r.dec : r.inc, balance: r.balance, side: r.side, src: r.src,
   }));
 }
 
-const simpleHeads = d => (d.isC ? ['مدين (عليه)', 'دائن (سداد)'] : ['مدين (سداد)', 'دائن (ليه)']);
+const simpleHeads = d => (d.other ? ['مدين (عليه)', 'دائن (ليه)'] : d.isC ? ['مدين (عليه)', 'دائن (سداد)'] : ['مدين (سداد)', 'دائن (ليه)']);
 const balTxt = (kind, v) => { const x = balanceSide(kind, v); return x.side ? `${fmt(x.amount)} ${SIDE_LABEL[x.side]}` : 'خالص'; };
 
 function statementSimpleHtml(d, opts = {}) {

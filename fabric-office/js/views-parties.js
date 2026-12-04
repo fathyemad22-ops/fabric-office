@@ -18,7 +18,7 @@ function renderParties(kind) {
 function drawPartyList(kind) {
   const isC = kind === 'customer';
   const all = partyList(kind);
-  const balFn = isC ? customerBalance : supplierBalance;
+  const balFn = pid => netBalance(kind, pid);
   const q = partyFilter[kind].trim().toLowerCase();
   const list = all.filter(p => !q || p.name.toLowerCase().includes(q) || String(p.phone || '').includes(q));
   const box = $('#pList');
@@ -31,7 +31,7 @@ function drawPartyList(kind) {
       <tbody>${list.map(p => {
         const b = balFn(p.id); totalBal += b;
         return `<tr>
-          <td><b>${esc(p.name)}</b></td>
+          <td><b>${esc(p.name)}</b>${linkedParty(kind, p.id) ? ` <span class="badge" title="الرصيد صافي بعد حسابه ك${isC ? 'مورد' : 'عميل'}">+ حسابه ك${isC ? 'مورد' : 'عميل'}</span>` : ''}</td>
           <td dir="ltr" class="text-end">${esc(p.phone)}</td>
           <td>${esc(p.address)}</td>
           <td>${b > 0 ? `<span class="${isC ? 'text-accent' : 'text-warn'}">${money(b)} ${isC ? 'عليه' : 'له'}</span>` : b < 0 ? `<span class="muted">${money(-b)} ${isC ? 'له' : 'عليه'}</span>` : '<span class="muted">خالص</span>'}${isC && b > 0 ? (() => { const d = customerDue(p.id); return d.overdue > 0 ? ` <span class="badge danger" title="المفروض كان دفع">متأخر ${fmt(d.overdue)}</span>` : ''; })() : ''}</td>
@@ -76,6 +76,13 @@ function openPartyForm(kind, id) {
       ${field('رصيد افتتاحي', 'opening', p.opening, { type: 'number', attrs: 'step="any"', hint: isC ? 'المبلغ اللي على العميل من قبل استخدام النظام' : 'المبلغ اللي علينا للمورد من قبل استخدام النظام' })}
       ${isC ? `${field('الحد الأقصى للآجل', 'creditLimit', p.creditLimit || '', { type: 'number', attrs: `step="any" min="0" placeholder="${fmt(db.settings.creditLimit)}"`, hint: 'سيبه فاضي عشان ياخد الحد العام من الإعدادات' })}
       ${field('القسط الأسبوعي', 'weekly', p.weekly || '', { type: 'number', attrs: `step="any" min="0" placeholder="${fmt(db.settings.weeklyInstallment)}"`, hint: 'سيبه فاضي عشان ياخد القسط العام' })}` : ''}
+      ${can('parties') ? (() => {
+        const ok = otherKind(kind), others = partyList(ok).slice().sort((a, b) => (b.name === p.name) - (a.name === p.name) || a.name.localeCompare(b.name, 'ar'));
+        const cur = p[LINK_FIELD[kind]] || '';
+        return `<label class="field"><span>نفس الشخص ${isC ? 'مورد' : 'عميل'} عندك؟</span><select name="linkId">
+          <option value="">لأ</option>${others.map(o => `<option value="${o.id}" ${o.id === cur ? 'selected' : ''}>${esc(o.name)}${o.name === p.name && p.name ? ' ✓ نفس الاسم' : ''}</option>`).join('')}
+        </select><small>لو اخترته، كشف الحساب بيجمع الحسابين مع بعض ويطلع الصافي (مقاصة)</small></label>`;
+      })() : ''}
       ${textareaField('ملاحظات', 'notes', p.notes)}
       <div class="form-actions field-full">
         <button class="btn btn-primary" type="submit">حفظ</button>
@@ -88,10 +95,25 @@ function openPartyForm(kind, id) {
     const rec = { name: d.name.trim(), title: (d.title || '').trim(), phone: d.phone.trim(), address: d.address.trim(), opening: round2(d.opening), notes: d.notes.trim() };
     if (isC) { rec.creditLimit = round2(d.creditLimit) || ''; rec.weekly = round2(d.weekly) || ''; }
     if (!rec.name) return toast('اكتب الاسم', 'error');
-    const cur = id ? byId(partyList(kind), id) : null;
-    if (cur) Object.assign(cur, rec); else partyList(kind).push(Object.assign({ id: uid(), createdAt: todayISO() }, rec));
+    let cur = id ? byId(partyList(kind), id) : null;
+    if (cur) Object.assign(cur, rec); else { cur = Object.assign({ id: uid(), createdAt: todayISO() }, rec); partyList(kind).push(cur); }
+    if ('linkId' in d) setPartyLink(kind, cur, d.linkId);
     saveDB(); closeModal(); toast('تم الحفظ'); render();
   };
+}
+
+// ربط عميل بمورد (نفس الشخص): بيتسجل في الناحيتين، واللي كان مربوط قبل كده بيتفك
+function setPartyLink(kind, p, linkId) {
+  const ok = otherKind(kind), f = LINK_FIELD[kind], of = LINK_FIELD[ok];
+  const oldO = p[f] ? byId(partyList(ok), p[f]) : null;
+  if (oldO && oldO[of] === p.id && oldO.id !== linkId) oldO[of] = '';
+  p[f] = linkId || '';
+  if (!linkId) return;
+  const o = byId(partyList(ok), linkId);
+  if (!o) { p[f] = ''; return; }
+  const third = o[of] && o[of] !== p.id ? byId(partyList(kind), o[of]) : null;
+  if (third && third[f] === o.id) third[f] = '';
+  o[of] = p.id;
 }
 
 // كشف الحساب: js/statement.js
