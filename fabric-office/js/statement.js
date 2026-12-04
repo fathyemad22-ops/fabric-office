@@ -230,7 +230,7 @@ function openStatement(kind, id) {
     if (t === 'purchase') openPurchaseForm(sid);
   };
   if ($('#stmtAdj')) $('#stmtAdj').onclick = () => openAdjustmentForm(null, { party: kind, partyId: id, back: () => openStatement(kind, id) });
-  $('#stmtPrint').onclick = () => printHtml(`${printHeader(`<h2>كشف حساب</h2><p>${fmtDate(todayISO())}</p>`)}${stmtBodyHtml(statementData(kind, id, per.from, per.to))}`);
+  $('#stmtPrint').onclick = () => printHtml(`${stmtMode() === 'detail' ? printHeader(`<h2>كشف حساب</h2><p>${fmtDate(todayISO())}</p>`) : ''}${stmtBodyHtml(statementData(kind, id, per.from, per.to))}`);
   $('#stmtWa').onclick = async () => {
     if (!p.phone) toast('مفيش رقم تليفون مسجل — اختار الرقم من واتساب', 'error');
     const d = statementData(kind, id, per.from, per.to);
@@ -435,7 +435,8 @@ function statementSimpleHtml(d, opts = {}) {
   const totD = rows.reduce((a, r) => a + r.debit, 0), totC = rows.reduce((a, r) => a + r.credit, 0);
   const S = statementSummary(d);
   return `<div class="ss">
-    <div class="ss-title"><div class="ss-title-row"><span>${esc(partyTitle(d.kind, d.party))}</span><span>${esc(d.party.name || '')}</span></div><small>${esc(S.periodTxt)}</small></div>
+    <div class="ss-top"><span>${esc(S.periodTxt)} — ${fmtDate(todayISO())}</span><b>${esc(db.settings.shopName || '')}</b></div>
+    <div class="ss-title"><div class="ss-title-row"><span>${esc(partyTitle(d.kind, d.party))}: ${esc(d.party.name || '')}</span></div></div>
     <div class="table-wrap"><table class="table compact ss-table">
       <thead><tr><th>م</th><th>التاريخ</th><th>البيان</th><th>عدد الأمتار</th><th>السعر</th><th>${hD}</th><th>${hC}</th><th>الرصيد</th>${th0}</tr></thead>
       <tbody>
@@ -470,15 +471,15 @@ function drawStatementSimple(ctx, d) {
 
   let y = PAD;
   // اسم المحل صغير فوق
-  text(s.shopName || '', R, y + 22, { size: 20, bold: true, color: C.primary, align: 'right' });
-  text(`${S.periodTxt} — ${fmtDate(todayISO())}`, PAD, y + 22, { size: 17, color: C.muted, align: 'left' });
+  // اسم المحل على الشمال، والفترة والتاريخ على اليمين
+  text(s.shopName || '', PAD, y + 22, { size: 22, bold: true, color: C.primary, align: 'left' });
+  text(`${S.periodTxt} — ${fmtDate(todayISO())}`, R, y + 22, { size: 17, color: C.muted, align: 'right' });
   y += 40;
   // الشريط الأصفر باسم العميل
   ctx.fillStyle = YELLOW; ctx.fillRect(PAD, y, W - 2 * PAD, 76);
   ctx.strokeStyle = GRID; ctx.lineWidth = 2; ctx.strokeRect(PAD, y, W - 2 * PAD, 76);
-  // اللقب في أقصى اليمين، والاسم على الشمال
-  text(partyTitle(d.kind, d.party), R - 28, y + 50, { size: 32, bold: true, align: 'right' });
-  text(d.party.name || '', PAD + 28, y + 50, { size: 32, bold: true, align: 'left' });
+  // اللقب والاسم مع بعض في أقصى اليمين
+  text(`${partyTitle(d.kind, d.party)}: ${d.party.name || ''}`, R - 28, y + 50, { size: 32, bold: true, align: 'right' });
   y += 76;
 
   // الأعمدة من اليمين: م | التاريخ | البيان | عدد الأمتار | السعر | مدين | دائن | الرصيد
