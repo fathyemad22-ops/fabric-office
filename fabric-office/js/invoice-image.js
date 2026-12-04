@@ -7,6 +7,30 @@
 
 const INV_IMG = { W: 900, PAD: 40, bg: '#ffffff', text: '#2a2522', muted: '#7a716a', line: '#e4dfd8', primary: '#7a2e4a', soft: '#f7f2f4' };
 
+/* ---------- لوجو المحل (img/logo.png) — لو مش موجود بنكتب اسم المحل زي الأول ---------- */
+const SHOP_LOGO_SRC = 'img/logo.png?v=1';
+let shopLogoPromise = null;
+let SHOP_LOGO = null; // بيتملى قبل الرسم في canvasBlob
+function loadShopLogo() {
+  if (!shopLogoPromise) {
+    shopLogoPromise = new Promise(res => {
+      const im = new Image();
+      im.onload = () => res(im.naturalWidth ? im : null);
+      im.onerror = () => res(null);
+      im.src = SHOP_LOGO_SRC;
+    });
+  }
+  return shopLogoPromise;
+}
+// بيرسم اللوجو بارتفاع h ويرجع عرضه (أو 0 لو مفيش لوجو)
+function drawShopLogo(ctx, x, y, h, align = 'right') {
+  const im = SHOP_LOGO;
+  if (!im) return 0;
+  const w = im.naturalWidth * h / im.naturalHeight;
+  ctx.drawImage(im, align === 'right' ? x - w : x, y, w, h);
+  return w;
+}
+
 function invImgFont() {
   try { return getComputedStyle(document.body).fontFamily || 'Tahoma, sans-serif'; } catch (e) { return 'Tahoma, sans-serif'; }
 }
@@ -42,15 +66,24 @@ function drawInvoice(ctx, inv) {
   };
   const hr = (yy, color = INV_IMG.line, w = 1) => { ctx.fillStyle = color; ctx.fillRect(PAD, yy, W - 2 * PAD, w); };
 
-  // الرأس: اسم المحل يمين، وبيانات الفاتورة شمال
-  y += 36;
-  text(s.shopName || '', R, y, { size: 34, bold: true, color: INV_IMG.primary });
-  text('فاتورة بيع', PAD, y, { size: 28, bold: true, align: 'left' });
-  y += 32;
+  // الرأس: اللوجو (أو اسم المحل) يمين، وبيانات الفاتورة شمال
   const info = [s.phone, s.address].filter(Boolean).join(' — ');
-  if (info) text(info, R, y, { size: 18, color: INV_IMG.muted });
-  text(`رقم ${inv.no} — ${fmtDate(inv.date)}`, PAD, y, { size: 18, color: INV_IMG.muted, align: 'left' });
-  y += 22;
+  if (SHOP_LOGO) {
+    const LH = 150;
+    drawShopLogo(ctx, R, y, LH);
+    text('فاتورة بيع', PAD, y + 56, { size: 30, bold: true, align: 'left' });
+    text(`رقم ${inv.no} — ${fmtDate(inv.date)}`, PAD, y + 92, { size: 19, color: INV_IMG.muted, align: 'left' });
+    if (info) text(info, PAD, y + 124, { size: 17, color: INV_IMG.muted, align: 'left' });
+    y += LH + 14;
+  } else {
+    y += 36;
+    text(s.shopName || '', R, y, { size: 34, bold: true, color: INV_IMG.primary });
+    text('فاتورة بيع', PAD, y, { size: 28, bold: true, align: 'left' });
+    y += 32;
+    if (info) text(info, R, y, { size: 18, color: INV_IMG.muted });
+    text(`رقم ${inv.no} — ${fmtDate(inv.date)}`, PAD, y, { size: 18, color: INV_IMG.muted, align: 'left' });
+    y += 22;
+  }
   hr(y, INV_IMG.primary, 3);
   y += 44;
   text(`العميل: ${partyName('customer', inv.customerId)}`, R, y, { size: 22, bold: true });
@@ -159,6 +192,7 @@ async function shareInvoiceImage(inv, phone) {
 /* ---------- رسم أي صورة: بنقيس الطول الأول وبعدين نرسم على المقاس ---------- */
 async function canvasBlob(width, draw) {
   try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) { /* مش مهم */ }
+  SHOP_LOGO = await loadShopLogo();
   const scale = 2;
   const probe = document.createElement('canvas').getContext('2d');
   probe.canvas.width = width; probe.canvas.height = 10;

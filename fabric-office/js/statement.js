@@ -283,12 +283,21 @@ function drawStatementImage(ctx, d) {
 
   // الرأس
   let y = PAD + 40;
-  text(s.shopName || '', R, y, { size: 38, bold: true, color: C.primary });
-  text('كشف حساب', PAD, y, { size: 32, bold: true, align: 'left' });
-  y += 34;
   const info = [s.phone, s.address].filter(Boolean).join(' — ');
-  if (info) text(info, R, y, { size: 19, color: C.muted });
-  text(`${S.periodTxt} — طُبع ${fmtDate(todayISO())}`, PAD, y, { size: 19, color: C.muted, align: 'left' });
+  if (SHOP_LOGO) {
+    const LH = 160, top = PAD;
+    drawShopLogo(ctx, R, top, LH);
+    text('كشف حساب', PAD, top + 60, { size: 34, bold: true, align: 'left' });
+    text(`${S.periodTxt} — طُبع ${fmtDate(todayISO())}`, PAD, top + 98, { size: 19, color: C.muted, align: 'left' });
+    if (info) text(info, PAD, top + 132, { size: 18, color: C.muted, align: 'left' });
+    y = top + LH - 4;
+  } else {
+    text(s.shopName || '', R, y, { size: 38, bold: true, color: C.primary });
+    text('كشف حساب', PAD, y, { size: 32, bold: true, align: 'left' });
+    y += 34;
+    if (info) text(info, R, y, { size: 19, color: C.muted });
+    text(`${S.periodTxt} — طُبع ${fmtDate(todayISO())}`, PAD, y, { size: 19, color: C.muted, align: 'left' });
+  }
   y += 22; box(PAD, y, W - 2 * PAD, 4, C.primary);
   y += 24;
 
@@ -435,7 +444,7 @@ function statementSimpleHtml(d, opts = {}) {
   const totD = rows.reduce((a, r) => a + r.debit, 0), totC = rows.reduce((a, r) => a + r.credit, 0);
   const S = statementSummary(d);
   return `<div class="ss">
-    <div class="ss-top"><span>${esc(S.periodTxt)} — ${fmtDate(todayISO())}</span><b>${esc(db.settings.shopName || '')}</b></div>
+    <div class="ss-top"><span>${esc(S.periodTxt)} — ${fmtDate(todayISO())}</span><img class="ss-logo" src="${SHOP_LOGO_SRC}" alt="${esc(db.settings.shopName || '')}" onerror="this.outerHTML='<b>'+this.alt.replace(/</g,'&lt;')+'</b>'"></div>
     <div class="ss-title"><div class="ss-title-row"><span>${esc(partyTitle(d.kind, d.party))}</span><span class="ss-name">${esc(d.party.name || '')}</span><span></span></div></div>
     <div class="table-wrap"><table class="table compact ss-table">
       <thead><tr><th>م</th><th>التاريخ</th><th>البيان</th><th>عدد الأمتار</th><th>السعر</th><th>${hD}</th><th>${hC}</th><th>الرصيد</th>${th0}</tr></thead>
@@ -470,11 +479,17 @@ function drawStatementSimple(ctx, d) {
   const [hD, hC] = simpleHeads(d);
 
   let y = PAD;
-  // اسم المحل صغير فوق
-  // اسم المحل على الشمال، والفترة والتاريخ على اليمين
-  text(s.shopName || '', PAD, y + 22, { size: 22, bold: true, color: C.primary, align: 'left' });
-  text(`${S.periodTxt} — ${fmtDate(todayISO())}`, R, y + 22, { size: 17, color: C.muted, align: 'right' });
-  y += 40;
+  // اللوجو (أو اسم المحل) على الشمال، والفترة والتاريخ على اليمين
+  if (SHOP_LOGO) {
+    const LH = 150;
+    drawShopLogo(ctx, PAD, y, LH, 'left');
+    text(`${S.periodTxt} — ${fmtDate(todayISO())}`, R, y + LH - 8, { size: 17, color: C.muted, align: 'right' });
+    y += LH + 14;
+  } else {
+    text(s.shopName || '', PAD, y + 22, { size: 22, bold: true, color: C.primary, align: 'left' });
+    text(`${S.periodTxt} — ${fmtDate(todayISO())}`, R, y + 22, { size: 17, color: C.muted, align: 'right' });
+    y += 40;
+  }
   // الشريط الأصفر باسم العميل
   ctx.fillStyle = YELLOW; ctx.fillRect(PAD, y, W - 2 * PAD, 76);
   ctx.strokeStyle = GRID; ctx.lineWidth = 2; ctx.strokeRect(PAD, y, W - 2 * PAD, 76);
