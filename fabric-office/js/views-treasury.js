@@ -162,7 +162,7 @@ function openReturnForm(kind) {
     const groups = {};
     items.forEach(x => { const k = `${x.ref.no}|${x.fabricId}`; (groups[k] = groups[k] || { x, list: [] }).list.push(x); });
     $('#retBolts').innerHTML = Object.values(groups).map(g => `
-      <div class="ret-group"><div class="ret-head"><b>${esc(g.x.name)}</b> <span class="muted small">— فاتورة ${isS ? 'بيع' : 'شراء'} ${g.x.ref.no} (${fmtDate(g.x.ref.date)}) — سعر المتر ${fmt(g.x.price)}</span></div>
+      <div class="ret-group"><div class="ret-head"><b>${esc(g.x.name)}${g.x.grade ? esc(gradeTag(g.x)) : ''}</b> <span class="muted small">— فاتورة ${isS ? 'بيع' : 'شراء'} ${g.x.ref.no} (${fmtDate(g.x.ref.date)}) — سعر المتر ${fmt(g.x.price)}</span></div>
         <div class="bolt-pick">${g.list.map(x => `<label class="bolt-chip ${chosen.has(x.bolt.id) ? 'on' : ''}"><input type="checkbox" data-bolt="${x.bolt.id}" ${chosen.has(x.bolt.id) ? 'checked' : ''}><span>#${esc(x.bolt.no)}</span><small>${fmt(x.bolt.length)}</small></label>`).join('')}</div></div>`).join('');
     total();
   };

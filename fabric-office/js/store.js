@@ -67,6 +67,12 @@ function loadLocal() {
 
 function saveDB() { Backend.persist(); }
 
+/* ---------- درجة القماش في البيع (أولى / تانية / شريط) ---------- */
+const GRADES = ['أولى', 'تانية', 'شريط'];
+const lineGrade = l => (GRADES.includes(l && l.grade) ? l.grade : 'أولى');
+// بتتكتب جنب اسم الصنف لو مش أولى
+const gradeTag = l => (lineGrade(l) === 'أولى' ? '' : ` (${lineGrade(l)})`);
+
 /* ---------- حسابات السطور ---------- */
 const lineBoltCount = l => (l.bolts || []).length;
 const lineMeters = l => round2((l.bolts && l.bolts.length) ? l.bolts.reduce((a, b) => a + num(b.length), 0) : num(l.meters));
@@ -149,7 +155,7 @@ function saveSale(data, existingId, opts = {}) {
   const lines = [];
   for (const l of data.lines) {
     if (l.free) {
-      lines.push({ fabricId: l.fabricId || '', name: String(l.name).trim(), unit: 'متر', price: round2(l.price), meters: round2(l.meters), bolts: [] });
+      lines.push({ fabricId: l.fabricId || '', name: String(l.name).trim(), unit: 'متر', grade: lineGrade(l), price: round2(l.price), meters: round2(l.meters), bolts: [] });
       continue;
     }
     const f = byId(db.fabrics, l.fabricId);
@@ -163,7 +169,7 @@ function saveSale(data, existingId, opts = {}) {
       seen.add(bid);
       bolts.push({ boltId: b.id, no: b.no, length: num(b.length), cost: num(b.cost) });
     }
-    lines.push({ fabricId: f.id, name: fabricLabel(f), unit: f.unit, price: round2(l.price), bolts });
+    lines.push({ fabricId: f.id, name: fabricLabel(f), unit: f.unit, grade: lineGrade(l), price: round2(l.price), bolts });
   }
   if (old) db.bolts.forEach(b => { if (b.saleId === saleId) { b.status = 'in'; b.saleId = ''; } });
   seen.forEach(bid => { const b = byId(db.bolts, bid); b.status = 'sold'; b.saleId = saleId; });

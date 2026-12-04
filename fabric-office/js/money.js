@@ -134,7 +134,7 @@ function returnableBolts(kind, partyId) {
     const out = [];
     db.sales.filter(s => s.customerId === partyId).forEach(s => s.lines.forEach(l => (l.bolts || []).forEach(b => {
       const bolt = byId(db.bolts, b.boltId);
-      if (bolt && bolt.status === 'sold' && bolt.saleId === s.id) out.push({ bolt, price: l.price, fabricId: l.fabricId, name: l.name, unit: l.unit, ref: s, cost: b.cost });
+      if (bolt && bolt.status === 'sold' && bolt.saleId === s.id) out.push({ bolt, price: l.price, fabricId: l.fabricId, name: l.name, unit: l.unit, grade: lineGrade(l), ref: s, cost: b.cost });
     })));
     return out;
   }
@@ -151,8 +151,9 @@ function saveReturn(data, opts = {}) {
   if (!items.length) return 'اختار التوبات اللي راجعة';
   const byFabric = {};
   items.forEach(x => {
-    const k = x.fabricId + '|' + x.price;
+    const k = x.fabricId + '|' + x.price + '|' + (x.grade || '');
     byFabric[k] = byFabric[k] || { fabricId: x.fabricId, name: x.name, unit: x.unit, price: x.price, bolts: [] };
+    if (x.grade) byFabric[k].grade = x.grade;
     byFabric[k].bolts.push({ boltId: x.bolt.id, no: x.bolt.no, length: num(x.bolt.length), cost: num(x.cost),
       saleId: data.kind === 'sale' ? x.ref.id : '', purchaseId: data.kind === 'purchase' ? x.ref.id : '' });
   });

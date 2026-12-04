@@ -92,47 +92,7 @@ function openPartyForm(kind, id) {
   };
 }
 
-function openStatement(kind, id) {
-  const isC = kind === 'customer';
-  const p = byId(partyList(kind), id);
-  const rows = partyStatement(kind, id);
-  const bal = isC ? customerBalance(id) : supplierBalance(id);
-  const bs = balanceSide(kind, bal);
-  const totDebit = rows.reduce((a, r) => a + r.debit, 0);
-  const totCredit = rows.reduce((a, r) => a + r.credit, 0);
-  const sideCell = sd => sd.side ? `${fmt(sd.amount)} <small class="side ${sd.side}">${SIDE_LABEL[sd.side]}</small>` : '<small class="muted">خالص</small>';
-  const table = rows.length ? `<table class="table compact p-table stmt-table">
-    <thead><tr><th>التاريخ</th><th>البيان</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead>
-    <tbody>${rows.map(r => `<tr><td>${fmtDate(r.date)}</td><td>${esc(r.desc)}</td><td class="num-debit">${r.debit ? fmt(r.debit) : ''}</td><td class="num-credit">${r.credit ? fmt(r.credit) : ''}</td><td><b>${sideCell(r.side)}</b></td></tr>`).join('')}</tbody>
-    <tfoot><tr><td></td><td><b>الإجمالي</b></td><td class="num-debit"><b>${fmt(totDebit)}</b></td><td class="num-credit"><b>${fmt(totCredit)}</b></td><td><b>${sideCell(bs)}</b></td></tr></tfoot>
-  </table>` : emptyState('لا توجد حركات');
-  const meaning = !bs.side ? '' : (isC ? (bs.side === 'debit' ? '(العميل مدين لنا بالمبلغ ده)' : '(العميل دائن — ليه فلوس عندنا)') : (bs.side === 'credit' ? '(المورد دائن — ليه فلوس عندنا)' : '(المورد مدين لنا بالمبلغ ده)'));
-  const summary = `<p class="stmt-total">الرصيد الحالي: <b>${bs.side ? `${money(bs.amount)} ${SIDE_LABEL[bs.side]}` : 'خالص'}</b> <span class="muted">${meaning}</span></p>`;
-  openModal(`كشف حساب: ${p.name}`, `${table}${summary}
-    <div class="form-actions">
-      <button class="btn btn-primary" id="stmtPrint">طباعة</button>
-      <button class="btn btn-wa" id="stmtWa">إرسال كشف الحساب واتساب</button>
-      ${can('payments') ? '<button class="btn" id="stmtAdj">+ قيد مدين / دائن</button>' : ''}
-      <button class="btn" data-close>إغلاق</button>
-    </div>`, { wide: true });
-  if ($('#stmtAdj')) $('#stmtAdj').onclick = () => openAdjustmentForm(null, { party: kind, partyId: id, back: () => openStatement(kind, id) });
-  $('#stmtPrint').onclick = () => printHtml(`${printHeader(`<h2>كشف حساب</h2><p>${fmtDate(todayISO())}</p>`)}<p class="p-party">${isC ? 'العميل' : 'المورد'}: <b>${esc(p.name)}</b></p>${table}${summary}`);
-  $('#stmtWa').onclick = async () => {
-    if (!p.phone) toast('مفيش رقم تليفون مسجل — اختار الرقم من واتساب', 'error');
-    // كشف الحساب بيتبعت صورة، ولو مينفعش (نسخة التطبيق القديمة) بيتبعت كلام زي الأول
-    let sent = false;
-    try { sent = await shareStatementImage(kind, id); } catch (e) { console.error(e); }
-    if (sent) return;
-    const cur = db.settings.currency;
-    const last = rows.slice(-8).map(r => `${fmtDate(r.date)} | ${r.desc} | ${r.debit ? 'مدين ' + fmt(r.debit) : 'دائن ' + fmt(r.credit)}`);
-    const text = [`*${db.settings.shopName}*`, `كشف حساب: ${p.name}`, '', ...(last.length ? ['آخر الحركات:', ...last, ''] : []),
-      `إجمالي المدين: ${fmt(totDebit)} ${cur}`, `إجمالي الدائن: ${fmt(totCredit)} ${cur}`,
-      `*الرصيد: ${bs.side ? `${fmt(bs.amount)} ${cur} ${SIDE_LABEL[bs.side]}` : 'خالص'}*`,
-      isC && bal > 0 ? 'برجاء التكرم بسداد المستحق. شكراً لحضرتك 🌹' : ''].filter(x => x !== '').join('\n');
-    if (window.AndroidBridge) toast('عشان كشف الحساب يتبعت صورة نزّل النسخة الجديدة من التطبيق — اتبعت كلام المرة دي');
-    openWhatsApp(p.phone, text);
-  };
-}
+// كشف الحساب: js/statement.js
 
 /* =====================================================
    التحصيل والسداد

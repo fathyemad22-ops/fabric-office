@@ -178,11 +178,11 @@ function openSaleForm(id) {
   if (inv && saleHasReturns(inv.id)) { toast('الفاتورة دي ليها مرتجع، مينفعش تتعدل', 'error'); return; }
   const saleId = inv ? inv.id : null;
   // boltIds: مصفوفة بالترتيب عشان لما العدد يقل نشيل آخر توب اتضاف
-  const newLine = () => ({ fabricId: '', price: '', boltIds: [], open: false });
+  const newLine = () => ({ fabricId: '', price: '', grade: 'أولى', boltIds: [], open: false });
   // free: صنف مكتوب بإيده من غير مخزن (اسم + كمية + سعر)
   const lines = inv ? inv.lines.map(l => (l.bolts && l.bolts.length)
-    ? { fabricId: l.fabricId, price: l.price, boltIds: l.bolts.map(b => b.boltId), open: false }
-    : { free: true, fabricId: l.fabricId || '', name: l.name || '', meters: l.meters, price: l.price, boltIds: [] }) : [newLine()];
+    ? { fabricId: l.fabricId, price: l.price, grade: lineGrade(l), boltIds: l.bolts.map(b => b.boltId), open: false }
+    : { free: true, fabricId: l.fabricId || '', name: l.name || '', meters: l.meters, price: l.price, grade: lineGrade(l), boltIds: [] }) : [newLine()];
   if (!lines.length) lines.push(newLine());
   // الأقدم في المخزن يتباع الأول
   const available = fid => db.bolts.filter(b => b.fabricId === fid && (b.status === 'in' || (saleId && b.saleId === saleId)))
@@ -261,6 +261,7 @@ function openSaleForm(id) {
         <label class="field grow"><span>الصنف (كتابة حرة)</span><input data-k="fname" value="${esc(l.name)}" placeholder="اكتب اسم الصنف"></label>
         <label class="field len-field"><span>الكمية (متر)</span><input type="number" step="any" min="0" data-k="meters" value="${esc(l.meters)}" inputmode="decimal"></label>
         <label class="field price-field"><span>سعر المتر</span><input type="number" step="any" min="0" data-k="price" value="${esc(l.price)}"></label>
+        <label class="field grade-field"><span>الدرجة</span><select data-k="grade">${GRADES.map(g => `<option ${g === lineGrade(l) ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
         <div class="line-sum">${sumHtml(l)}</div>
         <button type="button" class="icon-btn" data-rm="${i}" aria-label="حذف الصنف">✕</button>
       </div>
@@ -281,7 +282,8 @@ function openSaleForm(id) {
         <div class="inv-line-head">
           <label class="field grow"><span>الصنف</span><select data-k="fabricId"><option value="">— اختر الصنف —</option>${opts}<option value="__free">＋ صنف مش في المخزن (اكتبه بإيدك)</option></select></label>
           ${f ? stepperHtml(l.boltIds.length, avCount) : ''}
-          ${f ? `<label class="field price-field"><span>سعر ال${esc(f.unit)}</span><input type="number" step="any" min="0" data-k="price" value="${esc(l.price)}">${lastHint(l)}</label>` : ''}
+          ${f ? `<label class="field price-field"><span>سعر ال${esc(f.unit)}</span><input type="number" step="any" min="0" data-k="price" value="${esc(l.price)}">${lastHint(l)}</label>
+          <label class="field grade-field"><span>الدرجة</span><select data-k="grade">${GRADES.map(g => `<option ${g === lineGrade(l) ? 'selected' : ''}>${g}</option>`).join('')}</select></label>` : ''}
           <div class="line-sum">${sumHtml(l)}</div>
           ${lines.length > 1 || l.fabricId ? `<button type="button" class="icon-btn" data-rm="${i}" aria-label="حذف الصنف">✕</button>` : ''}
         </div>
@@ -357,6 +359,7 @@ function openSaleForm(id) {
       const cnt = $(`.inv-line[data-i="${card.dataset.i}"] [data-k=count]`, box);
       if (cnt) cnt.select();
     }
+    if (e.target.dataset.k === 'grade') l.grade = e.target.value;
     if (e.target.dataset.k === 'count') { setCount(l, e.target.value); e.target.value = l.boltIds.length; refreshCard(card); }
     if (e.target.dataset.bolt) {
       const bid = e.target.dataset.bolt;
@@ -444,8 +447,8 @@ function openSaleForm(id) {
     const cv = creditViolation(form.party.value, total, paid, id);
     if (cv && !($('#creditOverride') && $('#creditOverride').checked)) return toast(cv, 'error');
     const saleData = { customerId: form.party.value, date: form.date.value, discount: disc, shipping: ship, paid, paidAccount: form.paidAccount.value, note: form.note.value.trim(),
-      lines: used.map(l => (l.free ? { free: true, fabricId: l.fabricId, name: String(l.name).trim(), meters: l.meters, price: l.price }
-        : { fabricId: l.fabricId, price: l.price, boltIds: [...l.boltIds] })) };
+      lines: used.map(l => (l.free ? { free: true, fabricId: l.fabricId, name: String(l.name).trim(), meters: l.meters, price: l.price, grade: l.grade }
+        : { fabricId: l.fabricId, price: l.price, grade: l.grade, boltIds: [...l.boltIds] })) };
     const err1 = checkSale(saleData, id);
     if (err1) return toast(err1, 'error');
     saleData.customerId = resolveParty(form, 'customer');
@@ -733,7 +736,7 @@ function printInvoice(kind, id) {
     <table class="p-table">
       <thead><tr><th>#</th><th>الصنف</th><th>رقم التوب</th><th>الطول</th><th>سعر المتر</th><th>الإجمالي</th></tr></thead>
       <tbody>${inv.lines.map(l => (l.bolts && l.bolts.length ? l.bolts : [{ no: '—', length: lineMeters(l) }]).map(b => `
-        <tr><td>${++n}</td><td>${esc(l.name)}</td><td>${esc(b.no)}</td><td>${fmt(b.length)} ${esc(l.unit)}</td><td>${fmt(l.price)}</td><td>${fmt(num(b.length) * num(l.price))}</td></tr>`).join('')
+        <tr><td>${++n}</td><td>${esc(l.name + (isSale ? gradeTag(l) : ''))}</td><td>${esc(b.no)}</td><td>${fmt(b.length)} ${esc(l.unit)}</td><td>${fmt(l.price)}</td><td>${fmt(num(b.length) * num(l.price))}</td></tr>`).join('')
         + `<tr class="p-subtotal"><td></td><td colspan="2">إجمالي ${esc(l.name)}${lineBoltCount(l) ? `: ${lineBoltCount(l)} توب` : ''}</td><td>${fmt(lineMeters(l))} ${esc(l.unit)}</td><td></td><td>${fmt(lineTotal(l))}</td></tr>`).join('')}</tbody>
     </table>
     <table class="p-totals">
@@ -753,7 +756,7 @@ function invoiceText(inv) {
   const cur = db.settings.currency;
   const out = [`*${db.settings.shopName}*`, `فاتورة بيع رقم ${inv.no} — ${fmtDate(inv.date)}`, `العميل: ${partyName('customer', inv.customerId)}`, ''];
   inv.lines.forEach(l => {
-    out.push(`▪️ ${l.name}`);
+    out.push(`▪️ ${l.name}${gradeTag(l)}`);
     if (l.bolts && l.bolts.length) out.push(`   ${l.bolts.length} توب: ${l.bolts.map(b => `#${b.no} (${fmt(b.length)})`).join(' ، ')}`);
     out.push(`   ${fmt(lineMeters(l))} ${l.unit} × ${fmt(l.price)} = ${fmt(lineTotal(l))} ${cur}`);
   });

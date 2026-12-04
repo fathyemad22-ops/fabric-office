@@ -24,12 +24,13 @@ function toast(msg, type = 'ok') {
 
 /* ---------- Modal ---------- */
 let lastFocus = null;
-function openModal(title, html, { wide = false, onOpen } = {}) {
+function openModal(title, html, { wide = false, xl = false, onOpen } = {}) {
   lastFocus = document.activeElement;
   $('#modalTitle').textContent = title;
   $('#modalBody').innerHTML = html;
   const bd = $('#modalBackdrop');
-  $('.modal', bd).classList.toggle('wide', wide);
+  $('.modal', bd).classList.toggle('wide', wide || xl);
+  $('.modal', bd).classList.toggle('xl', xl);
   bd.hidden = false;
   document.body.classList.add('no-scroll');
   if (onOpen) onOpen($('#modalBody'));
