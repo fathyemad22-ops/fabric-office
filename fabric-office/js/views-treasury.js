@@ -18,6 +18,7 @@ function renderTreasury(view) {
     <div class="toolbar">
       <label class="inline-field">اليوم <input type="date" id="trDate" value="${date}"></label>
       <span class="spacer"></span>
+      <button class="btn btn-wa" id="trShare">مشاركة تقفيل اليوم (صورة)</button>
       ${can('payments') ? `<button class="btn" id="trTransfer">⇄ تحويل بين الحسابات</button>
       <button class="btn btn-primary" id="trClose">${closedToday ? '✓ اتقفل — تقفيل تاني' : 'تقفيل اليوم'}</button>` : ''}
     </div>
@@ -44,6 +45,155 @@ function renderTreasury(view) {
   $('#trDate').onchange = e => { treasuryState.date = e.target.value; render(); };
   if ($('#trTransfer')) $('#trTransfer').onclick = openTransferForm;
   if ($('#trClose')) $('#trClose').onclick = () => openClosingForm(date);
+  $('#trShare').onclick = () => shareClosingImage(date);
+}
+
+/* =====================================================
+   تقفيل اليوم كصورة (للواتساب)
+   ===================================================== */
+function closingData(date) {
+  const accs = accountsList();
+  const moves = moneyMovements().filter(m => m.date === date);
+  const closing = [...db.closings].filter(c => c.date === date).sort((a, b) => b.createdAt - a.createdAt)[0] || null;
+  const rows = accs.map(a => {
+    const mv = moves.filter(m => m.accountId === a.id && m.kind !== 'closing');
+    const inn = round2(mv.filter(m => m.amount > 0).reduce((x, m) => x + m.amount, 0));
+    const out = round2(mv.filter(m => m.amount < 0).reduce((x, m) => x - m.amount, 0));
+    const end = accountBalance(a.id, date);
+    const diffs = round2(moves.filter(m => m.accountId === a.id && m.kind === 'closing').reduce((x, m) => x + m.amount, 0));
+    const expected = round2(end - diffs);
+    const start = round2(expected - inn + out);
+    const it = closing && (closing.items || []).find(i => i.accountId === a.id);
+    return { name: a.name, start, inn, out, expected, actual: it ? it.actual : null, diff: it ? it.diff : null, end };
+  });
+  return { date, accs, moves: moves.filter(m => m.kind !== 'closing'), closing, rows };
+}
+
+function drawClosing(ctx, d) {
+  const W = 1100, PAD = 40, R = W - PAD;
+  const C = INV_IMG;
+  const font = invImgFont();
+  const F = (size, bold) => `${bold ? '700' : '400'} ${size}px ${font}`;
+  const text = (str, x, yy, { size = 19, bold = false, color = C.text, align = 'right' } = {}) => {
+    ctx.font = F(size, bold); ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(String(str), x, yy);
+  };
+  const fit = (str, maxW, size, bold) => {
+    ctx.font = F(size, bold); str = String(str);
+    if (ctx.measureText(str).width <= maxW) return str;
+    while (str.length > 1 && ctx.measureText(str + '…').width > maxW) str = str.slice(0, -1);
+    return str + '…';
+  };
+  const GREEN = '#2f6b2a', RED = '#a3342b', YELLOW = '#fcd96b', GRID = '#3b3b3b', GRAY = '#e6e6e6';
+  ctx.direction = 'rtl';
+  let y = PAD;
+
+  // الرأس
+  if (SHOP_LOGO) {
+    const LH = 170;
+    drawShopLogo(ctx, R, y, LH);
+    text(`تقفيل يوم ${fmtDate(d.date)}`, PAD, y + 70, { size: 32, bold: true, align: 'left' });
+    text(d.closing ? `اتقفل بواسطة ${d.closing.createdBy || ''}` : 'لسه متقفلش', PAD, y + 106, { size: 18, color: C.muted, align: 'left' });
+    y += LH + 16;
+  } else {
+    y += 36;
+    text(db.settings.shopName || '', R, y, { size: 32, bold: true, color: C.primary });
+    text(`تقفيل يوم ${fmtDate(d.date)}`, PAD, y, { size: 30, bold: true, align: 'left' });
+    y += 30;
+    text(d.closing ? `اتقفل بواسطة ${d.closing.createdBy || ''}` : 'لسه متقفلش', PAD, y, { size: 18, color: C.muted, align: 'left' });
+    y += 20;
+  }
+  ctx.fillStyle = C.primary; ctx.fillRect(PAD, y, W - 2 * PAD, 3);
+  y += 24;
+  const wmTop = y;
+
+  // ملخص الحسابات
+  const closed = !!d.closing;
+  const heads = ['الحساب', 'أول اليوم', 'داخل', 'خارج', 'المفروض'].concat(closed ? ['الفعلي', 'الفرق'] : []);
+  const n = heads.length;
+  const firstW = 200, cw = (W - 2 * PAD - firstW) / (n - 1);
+  const colX = i => (i === 0 ? [R - firstW, R] : [R - firstW - i * cw, R - firstW - (i - 1) * cw]);
+  const mid = i => (colX(i)[0] + colX(i)[1]) / 2;
+  const rh = 50;
+  const gridRow = (yy, fill) => {
+    ctx.fillStyle = fill; ctx.fillRect(PAD, yy, W - 2 * PAD, rh);
+    ctx.strokeStyle = GRID; ctx.lineWidth = 1; ctx.strokeRect(PAD + 0.5, yy + 0.5, W - 2 * PAD - 1, rh);
+    for (let i = 1; i < n; i++) { const x = colX(i)[1]; ctx.beginPath(); ctx.moveTo(x + 0.5, yy); ctx.lineTo(x + 0.5, yy + rh); ctx.stroke(); }
+  };
+  gridRow(y, YELLOW);
+  heads.forEach((h, i) => text(h, mid(i), y + 33, { size: 19, bold: true, align: 'center' }));
+  y += rh;
+  const tot = { start: 0, inn: 0, out: 0, expected: 0, actual: 0, diff: 0 };
+  d.rows.forEach(r => {
+    gridRow(y, '#ffffff');
+    text(fit(r.name, firstW - 16, 19, true), mid(0), y + 33, { size: 19, bold: true, align: 'center' });
+    text(fmt(r.start), mid(1), y + 33, { align: 'center' });
+    text(r.inn ? fmt(r.inn) : '-', mid(2), y + 33, { align: 'center', bold: !!r.inn, color: r.inn ? GREEN : C.text });
+    text(r.out ? fmt(r.out) : '-', mid(3), y + 33, { align: 'center', bold: !!r.out, color: r.out ? RED : C.text });
+    text(fmt(r.expected), mid(4), y + 33, { align: 'center', bold: true });
+    if (closed) {
+      text(r.actual === null ? '-' : fmt(r.actual), mid(5), y + 33, { align: 'center', bold: true });
+      text(!r.diff ? 'مظبوط' : (r.diff > 0 ? `زيادة ${fmt(r.diff)}` : `عجز ${fmt(-r.diff)}`), mid(6), y + 33, { align: 'center', size: 17, bold: !!r.diff, color: r.diff < 0 ? RED : r.diff > 0 ? GREEN : C.muted });
+    }
+    Object.keys(tot).forEach(k => { tot[k] += num(r[k]); });
+    y += rh;
+  });
+  if (d.rows.length > 1) {
+    gridRow(y, GRAY);
+    text('الإجمالي', mid(0), y + 33, { size: 19, bold: true, align: 'center' });
+    text(fmt(round2(tot.start)), mid(1), y + 33, { align: 'center', bold: true });
+    text(fmt(round2(tot.inn)), mid(2), y + 33, { align: 'center', bold: true, color: GREEN });
+    text(fmt(round2(tot.out)), mid(3), y + 33, { align: 'center', bold: true, color: RED });
+    text(fmt(round2(tot.expected)), mid(4), y + 33, { align: 'center', bold: true });
+    if (closed) {
+      text(fmt(round2(tot.actual)), mid(5), y + 33, { align: 'center', bold: true });
+      const td = round2(tot.diff);
+      text(!td ? 'مظبوط' : (td > 0 ? `زيادة ${fmt(td)}` : `عجز ${fmt(-td)}`), mid(6), y + 33, { align: 'center', bold: true, color: td < 0 ? RED : td > 0 ? GREEN : C.muted });
+    }
+    y += rh;
+  }
+
+  // حركة اليوم
+  y += 34;
+  text('حركة اليوم', R, y, { size: 22, bold: true, color: C.primary });
+  y += 14;
+  if (!d.moves.length) { y += 34; text('مفيش حركة فلوس في اليوم ده', R, y, { color: C.muted }); }
+  else {
+    const cA = 170, cIn = 140, cOut = 140;
+    const xIn = PAD + cOut, xA = xIn + cIn; // الأعمدة من الشمال: خارج | داخل | الحساب | البيان
+    ctx.fillStyle = C.soft; ctx.fillRect(PAD, y, W - 2 * PAD, 40);
+    text('البيان', R - 12, y + 27, { size: 17, bold: true });
+    text('الحساب', xA + cA / 2, y + 27, { size: 17, bold: true, align: 'center' });
+    text('داخل', xIn + cIn / 2, y + 27, { size: 17, bold: true, align: 'center' });
+    text('خارج', PAD + cOut / 2, y + 27, { size: 17, bold: true, align: 'center' });
+    y += 40;
+    d.moves.forEach(m => {
+      y += 34;
+      text(fit(m.desc, R - (xA + cA) - 24, 17), R - 12, y, { size: 17 });
+      text(fit(accountName(m.accountId), cA - 10, 16), xA + cA / 2, y, { size: 16, color: C.muted, align: 'center' });
+      if (m.amount > 0) text(fmt(m.amount), xIn + cIn / 2, y, { bold: true, color: GREEN, align: 'center' });
+      else text(fmt(-m.amount), PAD + cOut / 2, y, { bold: true, color: RED, align: 'center' });
+      y += 12; ctx.fillStyle = C.line; ctx.fillRect(PAD, y, W - 2 * PAD, 1);
+    });
+  }
+  drawWatermark(ctx, PAD, wmTop, W - PAD, y, font, 0.15);
+  if (d.closing && d.closing.note) { y += 36; text(`ملاحظات: ${d.closing.note}`, R, y, { size: 17, color: C.muted }); }
+  return y + PAD;
+}
+
+const closingImageBlob = d => canvasBlob(1100, ctx => drawClosing(ctx, d));
+
+async function shareClosingImage(date) {
+  const d = closingData(date);
+  let sent = false;
+  try { sent = await shareImageBlob(await closingImageBlob(d), `تقفيل-${date}.png`, '', `تقفيل يوم ${fmtDate(date)} — ${db.settings.shopName || ''}`); }
+  catch (e) { console.error(e); }
+  if (sent) return;
+  // التطبيق القديم: نبعت كلام
+  const cur = db.settings.currency;
+  const lines = [`*تقفيل يوم ${fmtDate(date)}* — ${db.settings.shopName || ''}`, ''];
+  d.rows.forEach(r => lines.push(`${r.name}: أول اليوم ${fmt(r.start)} + داخل ${fmt(r.inn)} - خارج ${fmt(r.out)} = ${fmt(r.expected)} ${cur}` +
+    (r.actual !== null ? ` — الفعلي ${fmt(r.actual)}${r.diff ? ` (${r.diff > 0 ? 'زيادة' : 'عجز'} ${fmt(Math.abs(r.diff))})` : ''}` : '')));
+  openWhatsApp('', lines.join('\n'));
 }
 
 function openTransferForm() {
