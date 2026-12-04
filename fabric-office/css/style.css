@@ -532,6 +532,7 @@ body.auth-mode .sidebar, body.auth-mode .main { display: none; }
 .sx-edit-td { padding: 2px 4px !important; }
 .sx-edit-td .btn { min-height: 28px; padding: 2px 10px; font-size: 12px; }
 
-.ss-title-row { display: flex; justify-content: flex-start; align-items: center; gap: 12px; padding: 0 14px; }
+.ss-title-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 0 14px; text-align: start; }
+.ss-title-row .ss-name { font-size: 24px; text-align: center; }
 .ss-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 6px; color: var(--muted); font-size: 13px; }
 .ss-top b { color: var(--primary); font-size: 17px; }
