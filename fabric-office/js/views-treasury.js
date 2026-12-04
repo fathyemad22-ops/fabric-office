@@ -142,7 +142,8 @@ function openReturnForm(kind) {
         ${selectField(isS ? 'العميل' : 'المورد', 'party', parties, '', { required: true, placeholder: '— اختر —' })}
         ${field('التاريخ', 'date', todayISO(), { type: 'date', required: true })}
       </div>
-      <div id="retBolts" class="ret-bolts"></div>
+      <div id="retRows" class="ret-rows"></div>
+      <button type="button" class="btn btn-sm" id="retAdd">+ توب تاني</button>
       <div class="totals">
         <div class="grand"><span>قيمة المرتجع</span><b id="retTotal">0</b></div>
         <label><span>${isS ? 'فلوس رجعناها للعميل' : 'فلوس رجعها المورد'}</span><input type="number" name="refund" step="any" min="0" value="" placeholder="0"></label>
@@ -153,39 +154,89 @@ function openReturnForm(kind) {
       <div class="form-actions"><button class="btn btn-primary" type="submit">حفظ المرتجع</button><button class="btn" type="button" data-close>إلغاء</button></div>
     </form>`, { wide: true });
   const form = $('#retForm');
-  const chosen = new Set();
+  // كل سطر: رقم التوب + الأمتار + سعر الترجيع
+  let rows = [];
+  const newRow = () => ({ q: '', boltId: '', meters: '', price: '' });
+  const avail = () => (form.party.value ? returnableBolts(kind, form.party.value) : []);
+  const itemOf = r => avail().find(x => x.bolt.id === r.boltId);
+  const rowValue = r => round2(num(r.meters) * num(r.price));
+  const rowHtml = (r, i) => {
+    const x = r.boltId ? itemOf(r) : null;
+    const hits = !x && r.q ? avail().filter(a => String(a.bolt.no) === r.q.replace(/^#/, '').trim()) : [];
+    const info = x ? `<span class="ret-info">${esc(x.name)}${x.grade ? esc(gradeTag(x)) : ''} <span class="muted small">— طوله ${fmt(x.bolt.length)} — فاتورة ${x.ref.no} بسعر ${fmt(x.price)}</span></span>`
+      : hits.length > 1 ? `<select data-k="pick" aria-label="اختار التوب"><option value="">فيه أكتر من توب بالرقم ده — اختار</option>${hits.map(h => `<option value="${h.bolt.id}">${esc(h.name)} — فاتورة ${h.ref.no} — ${fmt(h.bolt.length)}</option>`).join('')}</select>`
+      : r.q ? `<span class="ret-info text-warn small">${isS ? 'التوب ده مش متباع للعميل ده' : 'التوب ده مش في المخزن من المورد ده'}</span>` : '';
+    return `<div class="ret-row" data-i="${i}">
+      <label class="field ret-no"><span>رقم التوب</span><input data-k="q" list="retNos" value="${esc(r.q)}" placeholder="مثلاً 14" inputmode="numeric" autocomplete="off"></label>
+      <label class="field ret-m"><span>الأمتار</span><input type="number" step="any" min="0" data-k="meters" value="${esc(r.meters)}"></label>
+      <label class="field ret-p"><span>سعر الترجيع</span><input type="number" step="any" min="0" data-k="price" value="${esc(r.price)}"></label>
+      <div class="ret-val"><span class="muted small">القيمة</span><b>${fmt(rowValue(r))}</b></div>
+      ${rows.length > 1 ? `<button type="button" class="icon-btn" data-rm="${i}" aria-label="حذف السطر">✕</button>` : ''}
+      <div class="ret-sub">${info}</div>
+    </div>`;
+  };
   const draw = () => {
-    const pid = form.party.value;
-    const items = pid ? returnableBolts(kind, pid) : [];
-    if (!pid) { $('#retBolts').innerHTML = ''; return; }
-    if (!items.length) { $('#retBolts').innerHTML = emptyState(isS ? 'مفيش توبات متباعة للعميل ده ممكن ترجع' : 'مفيش توبات في المخزن من المورد ده'); return; }
-    const groups = {};
-    items.forEach(x => { const k = `${x.ref.no}|${x.fabricId}`; (groups[k] = groups[k] || { x, list: [] }).list.push(x); });
-    $('#retBolts').innerHTML = Object.values(groups).map(g => `
-      <div class="ret-group"><div class="ret-head"><b>${esc(g.x.name)}${g.x.grade ? esc(gradeTag(g.x)) : ''}</b> <span class="muted small">— فاتورة ${isS ? 'بيع' : 'شراء'} ${g.x.ref.no} (${fmtDate(g.x.ref.date)}) — سعر المتر ${fmt(g.x.price)}</span></div>
-        <div class="bolt-pick">${g.list.map(x => `<label class="bolt-chip ${chosen.has(x.bolt.id) ? 'on' : ''}"><input type="checkbox" data-bolt="${x.bolt.id}" ${chosen.has(x.bolt.id) ? 'checked' : ''}><span>#${esc(x.bolt.no)}</span><small>${fmt(x.bolt.length)}</small></label>`).join('')}</div></div>`).join('');
+    const nos = [...new Set(avail().map(x => String(x.bolt.no)))];
+    $('#retRows').innerHTML = (form.party.value && !avail().length ? emptyState(isS ? 'مفيش توبات متباعة للعميل ده ممكن ترجع' : 'مفيش توبات في المخزن من المورد ده') : '')
+      + rows.map(rowHtml).join('') + `<datalist id="retNos">${nos.map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
     total();
   };
   const total = () => {
-    const items = form.party.value ? returnableBolts(kind, form.party.value) : [];
-    const t = items.filter(x => chosen.has(x.bolt.id)).reduce((a, x) => a + num(x.bolt.length) * num(x.price), 0);
-    $('#retTotal').textContent = `${money(t)} — ${chosen.size} توب`;
+    const ok = rows.filter(r => r.boltId);
+    const t = round2(ok.reduce((a, r) => a + rowValue(r), 0));
+    const m = round2(ok.reduce((a, r) => a + num(r.meters), 0));
+    $('#retTotal').textContent = `${money(t)} — ${ok.length} توب${m ? ` (${fmt(m)} متر)` : ''}`;
   };
-  form.party.onchange = () => { chosen.clear(); draw(); total(); };
-  $('#retBolts').onchange = e => {
-    const id = e.target.dataset.bolt; if (!id) return;
-    e.target.checked ? chosen.add(id) : chosen.delete(id);
-    e.target.closest('.bolt-chip').classList.toggle('on', e.target.checked);
+  // لما التوب يتعرف: الأمتار = طوله، والسعر = سعر الفاتورة (والاتنين يتعدلوا)
+  const setBolt = (r, x) => { r.boltId = x ? x.bolt.id : ''; if (x) { r.q = String(x.bolt.no); r.meters = num(x.bolt.length); r.price = num(x.price); } };
+  let redrawing = false; // لما السطر بيتبدل الخانة القديمة بتبعت change تاني — نتجاهله
+  const redrawRow = (i, focusKey) => {
+    if (redrawing) return;
+    const el = $(`.ret-row[data-i="${i}"]`, form); if (!el) return draw();
+    redrawing = true;
+    try { redrawRowNow(el, i, focusKey); } finally { redrawing = false; }
+  };
+  const redrawRowNow = (el, i, focusKey) => {
+    const tmp = document.createElement('div'); tmp.innerHTML = rowHtml(rows[i], i);
+    el.replaceWith(tmp.firstElementChild);
+    if (focusKey) { const f = $(`.ret-row[data-i="${i}"] [data-k=${focusKey}]`, form); if (f) f.focus(); }
     total();
   };
+  const reset = () => { rows = [newRow()]; draw(); };
+  form.party.onchange = reset;
+  $('#retAdd').onclick = () => { rows.push(newRow()); draw(); const q = $(`.ret-row[data-i="${rows.length - 1}"] [data-k=q]`, form); if (q) q.focus(); };
+  $('#retRows').addEventListener('input', e => {
+    const row = e.target.closest('.ret-row'); if (!row) return;
+    const i = +row.dataset.i, r = rows[i], k = e.target.dataset.k;
+    if (k === 'meters' || k === 'price') { r[k] = e.target.value; $('.ret-val b', row).textContent = fmt(rowValue(r)); total(); }
+  });
+  $('#retRows').addEventListener('change', e => {
+    const row = e.target.closest('.ret-row'); if (!row || redrawing || !row.isConnected) return;
+    const i = +row.dataset.i, r = rows[i], k = e.target.dataset.k;
+    if (k === 'q') {
+      r.q = e.target.value.trim(); r.boltId = '';
+      const hits = avail().filter(a => String(a.bolt.no) === r.q.replace(/^#/, '').trim());
+      if (hits.length === 1) setBolt(r, hits[0]);
+      redrawRow(i, hits.length === 1 ? 'meters' : null);
+    }
+    if (k === 'pick') { setBolt(r, avail().find(a => a.bolt.id === e.target.value)); redrawRow(i, 'meters'); }
+  });
+  $('#retRows').addEventListener('click', e => {
+    const b = e.target.closest('[data-rm]'); if (!b) return;
+    rows.splice(+b.dataset.rm, 1); draw();
+  });
+  reset();
   form.onsubmit = async e => {
     e.preventDefault();
     if (!form.party.value) return toast('اختار الاسم', 'error');
-    if (!chosen.size) return toast('اختار التوبات اللي راجعة', 'error');
+    const bad = rows.find(r => r.q && !r.boltId);
+    if (bad) return toast(`التوب رقم ${bad.q} مش متعرف — اتأكد من الرقم`, 'error');
+    const items = rows.filter(r => r.boltId).map(r => ({ boltId: r.boltId, meters: r.meters, price: r.price }));
+    if (!items.length) return toast('اكتب رقم التوب اللي راجع', 'error');
     let reserved;
     try { reserved = await Backend.reserve('return', uid(), [], true); }
     catch (er) { return toast('مقدرتش أحفظ — اتأكد من النت وجرب تاني', 'error'); }
-    const err = saveReturn({ kind, partyId: form.party.value, date: form.date.value, boltIds: [...chosen], refund: form.refund.value, refundAccount: form.refundAccount.value, note: form.note.value.trim() }, { no: reserved.no });
+    const err = saveReturn({ kind, partyId: form.party.value, date: form.date.value, items, refund: form.refund.value, refundAccount: form.refundAccount.value, note: form.note.value.trim() }, { no: reserved.no });
     if (err) return toast(err, 'error');
     closeModal(); toast('تم حفظ المرتجع'); render();
   };

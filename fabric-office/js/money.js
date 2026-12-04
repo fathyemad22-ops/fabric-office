@@ -146,15 +146,31 @@ function returnableBolts(kind, partyId) {
   return out;
 }
 
+// data.items = [{ boltId, meters, price }] — الأمتار اللي راجعة وسعر الترجيع بيتكتبوا بالإيد
+// (data.boltIds القديمة لسه شغالة: التوب كله بسعر الفاتورة)
 function saveReturn(data, opts = {}) {
-  const items = returnableBolts(data.kind, data.partyId).filter(x => data.boltIds.includes(x.bolt.id));
-  if (!items.length) return 'اختار التوبات اللي راجعة';
+  const want = data.items || (data.boltIds || []).map(id => ({ boltId: id }));
+  const avail = returnableBolts(data.kind, data.partyId);
+  const items = [];
+  for (const w of want) {
+    const x = avail.find(a => a.bolt.id === w.boltId);
+    if (!x) return 'فيه توب مش موجود في الحساب ده';
+    if (items.some(i => i.x === x)) return `التوب رقم ${x.bolt.no} مكتوب مرتين`;
+    const len = num(x.bolt.length);
+    const meters = w.meters === undefined || w.meters === '' ? len : round2(w.meters);
+    const price = w.price === undefined || w.price === '' ? num(x.price) : round2(w.price);
+    if (!(meters > 0)) return `اكتب الأمتار اللي راجعة من التوب رقم ${x.bolt.no}`;
+    if (meters > len + 1e-9) return `التوب رقم ${x.bolt.no} طوله ${fmt(len)} بس`;
+    if (price < 0) return 'سعر الترجيع مينفعش يبقى بالسالب';
+    items.push({ x, meters, price, len });
+  }
+  if (!items.length) return 'اكتب التوبات اللي راجعة';
   const byFabric = {};
-  items.forEach(x => {
-    const k = x.fabricId + '|' + x.price + '|' + (x.grade || '');
-    byFabric[k] = byFabric[k] || { fabricId: x.fabricId, name: x.name, unit: x.unit, price: x.price, bolts: [] };
+  items.forEach(({ x, meters, price, len }) => {
+    const k = x.fabricId + '|' + price + '|' + (x.grade || '');
+    byFabric[k] = byFabric[k] || { fabricId: x.fabricId, name: x.name, unit: x.unit, price, bolts: [] };
     if (x.grade) byFabric[k].grade = x.grade;
-    byFabric[k].bolts.push({ boltId: x.bolt.id, no: x.bolt.no, length: num(x.bolt.length), cost: num(x.cost),
+    byFabric[k].bolts.push({ boltId: x.bolt.id, no: x.bolt.no, length: meters, origLength: len, cost: num(x.cost),
       saleId: data.kind === 'sale' ? x.ref.id : '', purchaseId: data.kind === 'purchase' ? x.ref.id : '' });
   });
   const lines = Object.values(byFabric);
@@ -162,8 +178,11 @@ function saveReturn(data, opts = {}) {
   const refund = round2(data.refund);
   if (refund < 0 || refund > total + 1e-9) return 'الفلوس اللي رجعت لازم تكون بين صفر وقيمة المرتجع';
   const rid = uid();
-  items.forEach(x => {
-    if (data.kind === 'sale') { x.bolt.status = 'in'; x.bolt.saleId = ''; x.bolt.returnedAt = data.date; }
+  items.forEach(({ x, meters, len }) => {
+    // من عميل: التوب بيرجع المخزن باللي رجع منه بس
+    if (data.kind === 'sale') { x.bolt.status = 'in'; x.bolt.saleId = ''; x.bolt.returnedAt = data.date; x.bolt.length = meters; }
+    // لمورد: لو رجع التوب كله بيطلع من المخزن، لو حتة منه الباقي بيفضل في المخزن
+    else if (meters < len) x.bolt.length = round2(len - meters);
     else { x.bolt.status = 'returned'; x.bolt.returnId = rid; }
   });
   const no = opts.no || nextNo('return');
@@ -181,12 +200,14 @@ function deleteReturn(id) {
     const bolt = byId(db.bolts, b.boltId);
     if (!bolt) continue;
     if (r.kind === 'sale' && bolt.status !== 'in') return `التوب رقم ${b.no} اتباع تاني بعد المرتجع، مينفعش تلغي المرتجع ده`;
+    if (r.kind === 'purchase' && bolt.status !== 'returned' && bolt.status !== 'in') return `التوب رقم ${b.no} اتباع بعد المرتجع، مينفعش تلغي المرتجع ده`;
   }
   r.lines.forEach(l => l.bolts.forEach(b => {
     const bolt = byId(db.bolts, b.boltId);
     if (!bolt) return;
-    if (r.kind === 'sale') { bolt.status = 'sold'; bolt.saleId = b.saleId; delete bolt.returnedAt; }
-    else { bolt.status = 'in'; delete bolt.returnId; }
+    if (r.kind === 'sale') { bolt.status = 'sold'; bolt.saleId = b.saleId; delete bolt.returnedAt; if (b.origLength) bolt.length = b.origLength; }
+    else if (bolt.status === 'returned') { bolt.status = 'in'; delete bolt.returnId; }
+    else bolt.length = b.origLength || round2(num(bolt.length) + num(b.length)); // كان رجع حتة منه
   }));
   db.returns = db.returns.filter(x => x.id !== id);
   saveDB();
