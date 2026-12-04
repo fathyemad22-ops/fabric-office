@@ -110,6 +110,10 @@ function periodText(d) {
   return 'كل الحركات';
 }
 
+/* ---------- اللقب اللي بيتكتب قبل الاسم في كشف الحساب (العميل / الأستاذ / الحاج ...) ---------- */
+const PARTY_TITLES = ['العميل', 'الأستاذ', 'الحاج', 'الحاجة', 'المهندس', 'الدكتور', 'المعلم', 'السادة'];
+const partyTitle = (kind, p) => String((p && p.title) || '').trim() || (kind === 'customer' ? 'العميل' : 'المورد');
+
 /* ---------- زرار التعديل جنب الحركة (على الشاشة بس، مش في الطباعة) ---------- */
 function editCellMaker(on) {
   const seen = new Set();
@@ -181,6 +185,8 @@ function openStatement(kind, id) {
       <button class="btn btn-sm" data-range="3m">آخر 3 شهور</button>
       <button class="btn btn-sm" data-range="year">السنة دي</button>
       <span class="spacer"></span>
+      ${can('parties') ? `<label class="inline-field">اللقب <input id="sxTitle" list="sxTitles" value="${esc(partyTitle(kind, p))}" size="8" aria-label="اللقب في كشف الحساب"></label>
+      <datalist id="sxTitles">${PARTY_TITLES.concat(['المورد']).map(t => `<option value="${t}">`).join('')}</datalist>` : ''}
       <div class="seg" role="group" aria-label="شكل الكشف"><button type="button" class="btn btn-sm" data-mode="simple">مختصر</button><button type="button" class="btn btn-sm" data-mode="detail">تفصيلي</button></div>
     </div>
     <div id="sxBody"></div>
@@ -195,6 +201,12 @@ function openStatement(kind, id) {
     $$('.sx-tools [data-mode]').forEach(b => b.classList.toggle('btn-primary', b.dataset.mode === stmtMode()));
   };
   $$('.sx-tools [data-mode]').forEach(b => { b.onclick = () => { setStmtMode(b.dataset.mode); draw(); }; });
+  // تغيير اللقب بيتحفظ للعميل ده
+  if ($('#sxTitle')) $('#sxTitle').onchange = e => {
+    const v = e.target.value.trim();
+    if (v === partyTitle(kind, p)) return;
+    p.title = v; saveDB(); toast('اتحفظ اللقب'); draw();
+  };
   draw();
   $('#sxFrom').onchange = e => { per.from = e.target.value; draw(); };
   $('#sxTo').onchange = e => { per.to = e.target.value; draw(); };
@@ -423,7 +435,7 @@ function statementSimpleHtml(d, opts = {}) {
   const totD = rows.reduce((a, r) => a + r.debit, 0), totC = rows.reduce((a, r) => a + r.credit, 0);
   const S = statementSummary(d);
   return `<div class="ss">
-    <div class="ss-title">${d.isC ? 'العميل' : 'المورد'}: ${esc(d.party.name || '')}<small>${esc(S.periodTxt)}</small></div>
+    <div class="ss-title"><div class="ss-title-row"><span>${esc(partyTitle(d.kind, d.party))}</span><span>${esc(d.party.name || '')}</span></div><small>${esc(S.periodTxt)}</small></div>
     <div class="table-wrap"><table class="table compact ss-table">
       <thead><tr><th>م</th><th>التاريخ</th><th>البيان</th><th>عدد الأمتار</th><th>السعر</th><th>${hD}</th><th>${hC}</th><th>الرصيد</th>${th0}</tr></thead>
       <tbody>
@@ -464,7 +476,9 @@ function drawStatementSimple(ctx, d) {
   // الشريط الأصفر باسم العميل
   ctx.fillStyle = YELLOW; ctx.fillRect(PAD, y, W - 2 * PAD, 76);
   ctx.strokeStyle = GRID; ctx.lineWidth = 2; ctx.strokeRect(PAD, y, W - 2 * PAD, 76);
-  text(`${d.isC ? 'العميل' : 'المورد'}: ${d.party.name || ''}`, W / 2, y + 50, { size: 32, bold: true });
+  // اللقب في أقصى اليمين، والاسم على الشمال
+  text(partyTitle(d.kind, d.party), R - 28, y + 50, { size: 32, bold: true, align: 'right' });
+  text(d.party.name || '', PAD + 28, y + 50, { size: 32, bold: true, align: 'left' });
   y += 76;
 
   // الأعمدة من اليمين: م | التاريخ | البيان | عدد الأمتار | السعر | مدين | دائن | الرصيد

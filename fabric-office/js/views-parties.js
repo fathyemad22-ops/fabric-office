@@ -69,6 +69,8 @@ function openPartyForm(kind, id) {
   openModal(id ? 'تعديل البيانات' : (isC ? 'عميل جديد' : 'مورد جديد'), `
     <form id="pForm" class="form-grid">
       ${field('الاسم', 'name', p.name, { required: true })}
+      <label class="field"><span>اللقب في كشف الحساب</span><input name="title" list="titleList" value="${esc(p.title || '')}" placeholder="${isC ? 'العميل' : 'المورد'}"><small>مثلاً: الأستاذ، الحاج — بيتكتب في أقصى اليمين قبل الاسم</small></label>
+      <datalist id="titleList">${PARTY_TITLES.map(t => `<option value="${t}">`).join('')}</datalist>
       ${field('التليفون (واتساب)', 'phone', p.phone, { type: 'tel', attrs: 'dir="ltr"', hint: 'مثلاً 01012345678' })}
       ${field('العنوان', 'address', p.address)}
       ${field('رصيد افتتاحي', 'opening', p.opening, { type: 'number', attrs: 'step="any"', hint: isC ? 'المبلغ اللي على العميل من قبل استخدام النظام' : 'المبلغ اللي علينا للمورد من قبل استخدام النظام' })}
@@ -83,7 +85,7 @@ function openPartyForm(kind, id) {
   $('#pForm').onsubmit = e => {
     e.preventDefault();
     const d = formData(e.target);
-    const rec = { name: d.name.trim(), phone: d.phone.trim(), address: d.address.trim(), opening: round2(d.opening), notes: d.notes.trim() };
+    const rec = { name: d.name.trim(), title: (d.title || '').trim(), phone: d.phone.trim(), address: d.address.trim(), opening: round2(d.opening), notes: d.notes.trim() };
     if (isC) { rec.creditLimit = round2(d.creditLimit) || ''; rec.weekly = round2(d.weekly) || ''; }
     if (!rec.name) return toast('اكتب الاسم', 'error');
     const cur = id ? byId(partyList(kind), id) : null;
