@@ -491,6 +491,7 @@ function drawStatementSimple(ctx, d) {
     y += 40;
   }
   // الشريط الأصفر باسم العميل
+  const wmTop = y;
   ctx.fillStyle = YELLOW; ctx.fillRect(PAD, y, W - 2 * PAD, 76);
   ctx.strokeStyle = GRID; ctx.lineWidth = 2; ctx.strokeRect(PAD, y, W - 2 * PAD, 76);
   // اللقب في أقصى اليمين، واسم العميل في النص
@@ -563,6 +564,7 @@ function drawStatementSimple(ctx, d) {
   text(d.to ? 'الرصيد في آخر الفترة' : 'الرصيد الحالي', R - 20, y + 42, { size: 24, bold: true, align: 'right' });
   text(S.endMoney, PAD + 20, y + 42, { size: 28, bold: true, align: 'left' });
   y += 64;
+  drawWatermark(ctx, PAD, wmTop, W - PAD, y, font);
   if (d.isC && d.end > 0) { y += 36; text('برجاء التكرم بسداد المستحق. شكراً لحضرتك', R, y, { size: 18, color: C.muted, align: 'right' }); }
   return y + PAD;
 }

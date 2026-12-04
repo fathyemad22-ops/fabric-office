@@ -31,6 +31,38 @@ function drawShopLogo(ctx, x, y, h, align = 'right') {
   return w;
 }
 
+/* ---------- علامة مائية: اللوجو باهت في قلب الجدول ---------- */
+const WATERMARK_TEXT = ''; // لو اتكتب هنا كلام بيظهر مايل بالعرض
+function drawWatermark(ctx, x0, y0, x1, y1, font) {
+  const w = x1 - x0, h = y1 - y0;
+  if (w <= 0 || h <= 0) return;
+  ctx.save();
+  // اللوجو في قلب الجدول
+  if (SHOP_LOGO) {
+    const lh = Math.min(h * 0.8, 460);
+    const lw = SHOP_LOGO.naturalWidth * lh / SHOP_LOGO.naturalHeight;
+    ctx.globalAlpha = 0.3;
+    ctx.drawImage(SHOP_LOGO, x0 + (w - lw) / 2, y0 + (h - lh) / 2, lw, lh);
+  }
+  // الاسم مايل من تحت شمال لفوق يمين
+  const txt = WATERMARK_TEXT;
+  if (txt) {
+    const ang = Math.atan2(h, w);
+    const diag = Math.hypot(w, h);
+    ctx.translate(x0 + w / 2, y0 + h / 2);
+    ctx.rotate(-ang);
+    let size = 120;
+    ctx.font = `700 ${size}px ${font}`;
+    const tw = ctx.measureText(txt).width;
+    if (tw > diag * 0.8) { size = Math.floor(size * diag * 0.8 / tw); ctx.font = `700 ${size}px ${font}`; }
+    ctx.globalAlpha = 0.15;
+    ctx.fillStyle = '#7a2e4a';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(txt, 0, 0);
+  }
+  ctx.restore();
+}
+
 function invImgFont() {
   try { return getComputedStyle(document.body).fontFamily || 'Tahoma, sans-serif'; } catch (e) { return 'Tahoma, sans-serif'; }
 }
