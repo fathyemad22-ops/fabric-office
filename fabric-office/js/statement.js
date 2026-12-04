@@ -399,7 +399,7 @@ function statementSimpleHtml(d) {
   const totD = rows.reduce((a, r) => a + r.debit, 0), totC = rows.reduce((a, r) => a + r.credit, 0);
   const S = statementSummary(d);
   return `<div class="ss">
-    <div class="ss-title">${esc(d.party.name || '')}<small>${esc(S.periodTxt)}</small></div>
+    <div class="ss-title">${d.isC ? 'العميل' : 'المورد'}: ${esc(d.party.name || '')}<small>${esc(S.periodTxt)}</small></div>
     <div class="table-wrap"><table class="table compact ss-table">
       <thead><tr><th>م</th><th>التاريخ</th><th>البيان</th><th>عدد الأمتار</th><th>السعر</th><th>${hD}</th><th>${hC}</th><th>الرصيد</th></tr></thead>
       <tbody>
@@ -440,7 +440,7 @@ function drawStatementSimple(ctx, d) {
   // الشريط الأصفر باسم العميل
   ctx.fillStyle = YELLOW; ctx.fillRect(PAD, y, W - 2 * PAD, 76);
   ctx.strokeStyle = GRID; ctx.lineWidth = 2; ctx.strokeRect(PAD, y, W - 2 * PAD, 76);
-  text(d.party.name || '', W / 2, y + 50, { size: 32, bold: true });
+  text(`${d.isC ? 'العميل' : 'المورد'}: ${d.party.name || ''}`, W / 2, y + 50, { size: 32, bold: true });
   y += 76;
 
   // الأعمدة من اليمين: م | التاريخ | البيان | عدد الأمتار | السعر | مدين | دائن | الرصيد
