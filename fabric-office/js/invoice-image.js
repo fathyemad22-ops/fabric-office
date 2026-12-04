@@ -33,7 +33,7 @@ function drawShopLogo(ctx, x, y, h, align = 'right') {
 
 /* ---------- علامة مائية: اللوجو باهت في قلب الجدول ---------- */
 const WATERMARK_TEXT = ''; // لو اتكتب هنا كلام بيظهر مايل بالعرض
-function drawWatermark(ctx, x0, y0, x1, y1, font) {
+function drawWatermark(ctx, x0, y0, x1, y1, font, alpha = 0.3) {
   const w = x1 - x0, h = y1 - y0;
   if (w <= 0 || h <= 0) return;
   ctx.save();
@@ -41,7 +41,7 @@ function drawWatermark(ctx, x0, y0, x1, y1, font) {
   if (SHOP_LOGO) {
     const lh = Math.min(h * 0.8, 460);
     const lw = SHOP_LOGO.naturalWidth * lh / SHOP_LOGO.naturalHeight;
-    ctx.globalAlpha = 0.3;
+    ctx.globalAlpha = alpha;
     ctx.drawImage(SHOP_LOGO, x0 + (w - lw) / 2, y0 + (h - lh) / 2, lw, lh);
   }
   // الاسم مايل من تحت شمال لفوق يمين
@@ -117,6 +117,7 @@ function drawInvoice(ctx, inv) {
     y += 22;
   }
   hr(y, INV_IMG.primary, 3);
+  const wmTop = y + 10;
   y += 44;
   text(`العميل: ${partyName('customer', inv.customerId)}`, R, y, { size: 22, bold: true });
   y += 28;
@@ -168,6 +169,8 @@ function drawInvoice(ctx, inv) {
   const rem = round2(inv.total - inv.paid);
   if (rem > 0) row('الباقي', m(rem), { bold: true });
   if (inv.customerId) row('رصيد حسابك الحالي', m(customerBalance(inv.customerId)), { bold: true });
+
+  drawWatermark(ctx, PAD, wmTop, W - PAD, y + 10, font, 0.18);
 
   // ملاحظات
   const notes = [inv.note, s.invoiceNote].filter(Boolean);

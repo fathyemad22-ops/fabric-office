@@ -302,6 +302,7 @@ function drawStatementImage(ctx, d) {
   y += 24;
 
   // شريط اسم العميل والرصيد
+  const wmTop = y;
   box(PAD, y, W - 2 * PAD, 78, C.soft);
   box(PAD, y, 420, 78, C.primary);
   text(`${d.party.name || ''} — ${d.isC ? 'عميل' : 'مورد'}`, R - 20, y + 50, { size: 28, bold: true });
@@ -403,6 +404,7 @@ function drawStatementImage(ctx, d) {
     cellTxt(cols[11], t.pay ? fmt(round2(t.pay)) : '', yy, { bold: true, color: BLUE_T });
     cellTxt(last, S.endTxt, yy, { bold: true, color: C.primary });
   }, C.soft);
+  drawWatermark(ctx, PAD, wmTop, W - PAD, y, font, 0.2);
 
   y += 30;
   if (d.isC && d.end > 0) { y += 10; text('برجاء التكرم بسداد المستحق. شكراً لحضرتك', R, y, { size: 19, color: C.muted }); }
