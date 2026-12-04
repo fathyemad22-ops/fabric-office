@@ -69,11 +69,11 @@ function drawInvoice(ctx, inv) {
   // الرأس: اللوجو (أو اسم المحل) يمين، وبيانات الفاتورة شمال
   const info = [s.phone, s.address].filter(Boolean).join(' — ');
   if (SHOP_LOGO) {
-    const LH = 150;
+    const LH = 200;
     drawShopLogo(ctx, R, y, LH);
-    text('فاتورة بيع', PAD, y + 56, { size: 30, bold: true, align: 'left' });
-    text(`رقم ${inv.no} — ${fmtDate(inv.date)}`, PAD, y + 92, { size: 19, color: INV_IMG.muted, align: 'left' });
-    if (info) text(info, PAD, y + 124, { size: 17, color: INV_IMG.muted, align: 'left' });
+    text('فاتورة بيع', PAD, y + 80, { size: 30, bold: true, align: 'left' });
+    text(`رقم ${inv.no} — ${fmtDate(inv.date)}`, PAD, y + 116, { size: 19, color: INV_IMG.muted, align: 'left' });
+    if (info) text(info, PAD, y + 148, { size: 17, color: INV_IMG.muted, align: 'left' });
     y += LH + 14;
   } else {
     y += 36;

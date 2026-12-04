@@ -285,11 +285,11 @@ function drawStatementImage(ctx, d) {
   let y = PAD + 40;
   const info = [s.phone, s.address].filter(Boolean).join(' — ');
   if (SHOP_LOGO) {
-    const LH = 160, top = PAD;
+    const LH = 210, top = PAD;
     drawShopLogo(ctx, R, top, LH);
-    text('كشف حساب', PAD, top + 60, { size: 34, bold: true, align: 'left' });
-    text(`${S.periodTxt} — طُبع ${fmtDate(todayISO())}`, PAD, top + 98, { size: 19, color: C.muted, align: 'left' });
-    if (info) text(info, PAD, top + 132, { size: 18, color: C.muted, align: 'left' });
+    text('كشف حساب', PAD, top + 84, { size: 34, bold: true, align: 'left' });
+    text(`${S.periodTxt} — طُبع ${fmtDate(todayISO())}`, PAD, top + 122, { size: 19, color: C.muted, align: 'left' });
+    if (info) text(info, PAD, top + 156, { size: 18, color: C.muted, align: 'left' });
     y = top + LH - 4;
   } else {
     text(s.shopName || '', R, y, { size: 38, bold: true, color: C.primary });
@@ -481,7 +481,7 @@ function drawStatementSimple(ctx, d) {
   let y = PAD;
   // اللوجو (أو اسم المحل) على الشمال، والفترة والتاريخ على اليمين
   if (SHOP_LOGO) {
-    const LH = 150;
+    const LH = 200;
     drawShopLogo(ctx, PAD, y, LH, 'left');
     text(`${S.periodTxt} — ${fmtDate(todayISO())}`, R, y + LH - 8, { size: 17, color: C.muted, align: 'right' });
     y += LH + 14;

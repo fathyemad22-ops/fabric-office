@@ -536,4 +536,4 @@ body.auth-mode .sidebar, body.auth-mode .main { display: none; }
 .ss-title-row .ss-name { font-size: 24px; text-align: center; }
 .ss-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 6px; color: var(--muted); font-size: 13px; }
 .ss-top b { color: var(--primary); font-size: 17px; }
-.ss-logo { height: 110px; width: auto; display: block; }
+.ss-logo { height: 150px; width: auto; display: block; }
