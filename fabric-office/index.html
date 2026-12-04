@@ -2,12 +2,34 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
+  <script>
+    // تحديث تلقائي: لو فيه نسخة أحدث على السيرفر، الصفحة بتفتح بيها على طول (عشان الموبايل ميفضلش على نسخة قديمة)
+    // لازم الرقم ده يبقى نفس الرقم اللي في version.json
+    window.APP_VERSION = '20261220';
+    (function () {
+      function check() {
+        try {
+          fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
+            if (!v || !v.v || v.v === window.APP_VERSION) return;
+            var bd = document.getElementById('modalBackdrop');
+            if (bd && !bd.hidden) return; // فيه فورم مفتوح — نستنى عشان محدش يخسر اللي كتبه
+            var u = new URL(location.href);
+            if (u.searchParams.get('v') === v.v) return;
+            u.searchParams.set('v', v.v);
+            location.replace(u.toString());
+          }).catch(function () {});
+        } catch (e) { /* مش مهم */ }
+      }
+      check();
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(); });
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>نظام مكتب القماش</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=20261219">
-  <link rel="manifest" href="manifest.webmanifest?v=20261219">
+  <link rel="stylesheet" href="css/style.css?v=20261220">
+  <link rel="manifest" href="manifest.webmanifest?v=20261220">
   <meta name="theme-color" content="#7a2e4a">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-180.png">
@@ -67,20 +89,20 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <div id="printArea" class="print-area"></div>
 
-  <script src="js/config.js?v=20261219"></script>
-  <script src="js/store.js?v=20261219"></script>
-  <script src="js/money.js?v=20261219"></script>
-  <script src="js/backend.js?v=20261219"></script>
-  <script src="js/ui.js?v=20261219"></script>
-  <script src="js/app-core.js?v=20261219"></script>
-  <script src="js/views-stock.js?v=20261219"></script>
-  <script src="js/views-invoices.js?v=20261219"></script>
-  <script src="js/invoice-image.js?v=20261219"></script>
-  <script src="js/views-parties.js?v=20261219"></script>
-  <script src="js/statement.js?v=20261219"></script>
-  <script src="js/views-ledger.js?v=20261219"></script>
-  <script src="js/views-treasury.js?v=20261219"></script>
-  <script src="js/views-designs.js?v=20261219"></script>
-  <script src="js/views-admin.js?v=20261219"></script>
+  <script src="js/config.js?v=20261220"></script>
+  <script src="js/store.js?v=20261220"></script>
+  <script src="js/money.js?v=20261220"></script>
+  <script src="js/backend.js?v=20261220"></script>
+  <script src="js/ui.js?v=20261220"></script>
+  <script src="js/app-core.js?v=20261220"></script>
+  <script src="js/views-stock.js?v=20261220"></script>
+  <script src="js/views-invoices.js?v=20261220"></script>
+  <script src="js/invoice-image.js?v=20261220"></script>
+  <script src="js/views-parties.js?v=20261220"></script>
+  <script src="js/statement.js?v=20261220"></script>
+  <script src="js/views-ledger.js?v=20261220"></script>
+  <script src="js/views-treasury.js?v=20261220"></script>
+  <script src="js/views-designs.js?v=20261220"></script>
+  <script src="js/views-admin.js?v=20261220"></script>
 </body>
 </html>
