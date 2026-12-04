@@ -160,7 +160,7 @@ function saveReturn(data, opts = {}) {
     const meters = w.meters === undefined || w.meters === '' ? len : round2(w.meters);
     const price = w.price === undefined || w.price === '' ? num(x.price) : round2(w.price);
     if (!(meters > 0)) return `اكتب الأمتار اللي راجعة من التوب رقم ${x.bolt.no}`;
-    if (meters > len + 1e-9) return `التوب رقم ${x.bolt.no} طوله ${fmt(len)} بس`;
+    // الأمتار ممكن تبقى أكتر من طول التوب المتسجل (القياس الفعلي) — بنمشي باللي اتكتب
     if (price < 0) return 'سعر الترجيع مينفعش يبقى بالسالب';
     items.push({ x, meters, price, len });
   }
