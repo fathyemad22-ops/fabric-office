@@ -55,7 +55,25 @@ function drawPartyList(kind) {
       const p = byId(all, t.dataset.del);
       const used = (isC ? db.sales.some(s => s.customerId === p.id) : db.purchases.some(s => s.supplierId === p.id)) ||
         db.payments.some(x => x.party === kind && x.partyId === p.id) || db.adjustments.some(x => x.party === kind && x.partyId === p.id);
-      if (used) return toast(`لا يمكن حذف ${isC ? 'عميل' : 'مورد'} له حركات مسجلة`, 'error');
+      if (used || db.returns.some(r => r.partyId === p.id)) {
+        if (!isOwner()) return toast(`لا يمكن حذف ${isC ? 'عميل' : 'مورد'} له حركات مسجلة — صاحب المكتب بس يقدر يحذفه بحركاته`, 'error');
+        const fp = partyFootprint(kind, p.id);
+        const parts = [
+          `${fp.invs.length} فاتورة ${isC ? 'بيع' : 'شراء'}`,
+          fp.payments.length ? `${fp.payments.length} ${isC ? 'تحصيل' : 'دفعة'}` : '',
+          fp.returns.length ? `${fp.returns.length} مرتجع` : '',
+          fp.adjustments.length ? `${fp.adjustments.length} قيد` : '',
+        ].filter(Boolean).join(' و');
+        const boltsTxt = isC ? (fp.bolts.length ? `\n• ${fp.bolts.length} توب هيرجعوا المخزن.` : '')
+          : ((fp.bolts.length - fp.soldBolts.length) ? `\n• ${fp.bolts.length - fp.soldBolts.length} توب هيتشالوا من المخزن.` : '')
+            + (fp.soldBolts.length ? `\n• ${fp.soldBolts.length} توب اتباعوا لعملاء — هيفضلوا في فواتير البيع زي ما هم.` : '');
+        const msg = `حذف "${p.name}" نهائياً بكل حركاته؟\n• هيتمسح: ${parts}.${boltsTxt}\n• الفلوس اللي في الحركات دي هتتشال من الخزنة كأنها محصلتش.\n\nالحذف ده مالوش رجوع.`;
+        if (!(await confirmDialog(msg, 'احذف نهائياً'))) return;
+        const err = purgeParty(kind, p.id);
+        if (err) return toast(err, 'error');
+        toast(`اتحذف "${p.name}" وكل حركاته`); render();
+        return;
+      }
       if (await confirmDialog(`حذف "${p.name}"؟`)) {
         db[isC ? 'customers' : 'suppliers'] = all.filter(x => x.id !== p.id); saveDB(); toast('تم الحذف'); render();
       }

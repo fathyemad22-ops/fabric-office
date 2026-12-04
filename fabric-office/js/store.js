@@ -259,6 +259,51 @@ function deleteInvoice(kind, id) {
   return null;
 }
 
+/* ---------- حذف عميل / مورد نهائياً بكل حركاته ----------
+   بيمسح فواتيره ودفعاته وقيوده ومرتجعاته.
+   - عميل: توبات فواتيره بترجع المخزن.
+   - مورد: توبات فواتير الشراء بتاعته بتتشال من المخزن، ما عدا اللي اتباع لعملاء (بيفضل في فواتيرهم). */
+function partyFootprint(kind, id) {
+  const isC = kind === 'customer';
+  const invs = isC ? db.sales.filter(s => s.customerId === id) : db.purchases.filter(p => p.supplierId === id);
+  const invIds = new Set(invs.map(i => i.id));
+  const bolts = isC ? db.bolts.filter(b => invIds.has(b.saleId)) : db.bolts.filter(b => invIds.has(b.purchaseId));
+  return {
+    invs, invIds,
+    payments: db.payments.filter(x => x.party === kind && x.partyId === id),
+    adjustments: db.adjustments.filter(x => x.party === kind && x.partyId === id),
+    returns: db.returns.filter(r => r.kind === (isC ? 'sale' : 'purchase') && r.partyId === id),
+    bolts, soldBolts: isC ? [] : bolts.filter(b => b.status === 'sold'),
+  };
+}
+
+function purgeParty(kind, id) {
+  const isC = kind === 'customer';
+  const list = isC ? 'customers' : 'suppliers';
+  const p = byId(db[list], id);
+  if (!p) return 'مش لاقيه';
+  const fp = partyFootprint(kind, id);
+  const retIds = new Set(fp.returns.map(r => r.id));
+  if (isC) {
+    db.bolts.forEach(b => { if (fp.invIds.has(b.saleId)) { b.status = 'in'; b.saleId = ''; } });
+    db.sales = db.sales.filter(x => !fp.invIds.has(x.id));
+  } else {
+    // اللي اتباع بيفضل (من غير فاتورة شراء)، والباقي بيتشال من المخزن
+    db.bolts.forEach(b => { if (fp.invIds.has(b.purchaseId) && b.status === 'sold') b.purchaseId = ''; });
+    db.bolts = db.bolts.filter(b => !fp.invIds.has(b.purchaseId));
+    db.purchases = db.purchases.filter(x => !fp.invIds.has(x.id));
+  }
+  db.returns = db.returns.filter(r => !retIds.has(r.id));
+  db.payments = db.payments.filter(x => !(x.party === kind && x.partyId === id));
+  db.adjustments = db.adjustments.filter(x => !(x.party === kind && x.partyId === id));
+  // لو كان مربوط بحساب تاني (عميل ↔ مورد) نفك الربط
+  const o = linkedParty(kind, id);
+  if (o) o[LINK_FIELD[otherKind(kind)]] = '';
+  db[list] = db[list].filter(x => x.id !== id);
+  saveDB();
+  return null;
+}
+
 /* ---------- الأرصدة ----------
    حساب العميل: المدين يزود اللي عليه، والدائن يقلله. الرصيد الموجب = مدين (عليه فلوس لينا).
    حساب المورد: الدائن يزود اللي علينا له، والمدين يقلله. الرصيد الموجب = دائن (ليه فلوس عندنا).
