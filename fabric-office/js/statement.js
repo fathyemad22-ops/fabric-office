@@ -6,6 +6,13 @@
 
 const stmtPeriod = {}; // الفترة المختارة لكل طرف: { 'customer:id': { from, to } }
 
+// شكل الكشف: 'simple' (مختصر: مدين / دائن / رصيد) أو 'detail' (تفصيلي زي شيت الإكسل). بيتفتكر على الجهاز
+const STMT_MODE_KEY = 'fabricOffice.stmtMode';
+function stmtMode() { try { return localStorage.getItem(STMT_MODE_KEY) === 'detail' ? 'detail' : 'simple'; } catch (e) { return 'simple'; } }
+function setStmtMode(m) { try { localStorage.setItem(STMT_MODE_KEY, m); } catch (e) { /* مش مهم */ } }
+const stmtBodyHtml = d => (stmtMode() === 'detail' ? statementHtml(d) : statementSimpleHtml(d));
+const stmtImageBlob = d => (stmtMode() === 'detail' ? statementImageBlob(d) : statementSimpleImageBlob(d));
+
 /* ---------- البيانات ----------
    كل حركة: inc = بتزود المستحق (بضاعة / شحن / قيد مدين / رد مبلغ)، dec = بتقلله (مرتجع / دفعة / خصم)
    col = العمود اللي القيمة بتظهر فيه: 'goods' | 'ret' | 'pay' */
@@ -160,6 +167,8 @@ function openStatement(kind, id) {
       <button class="btn btn-sm" data-range="month">الشهر ده</button>
       <button class="btn btn-sm" data-range="3m">آخر 3 شهور</button>
       <button class="btn btn-sm" data-range="year">السنة دي</button>
+      <span class="spacer"></span>
+      <div class="seg" role="group" aria-label="شكل الكشف"><button type="button" class="btn btn-sm" data-mode="simple">مختصر</button><button type="button" class="btn btn-sm" data-mode="detail">تفصيلي</button></div>
     </div>
     <div id="sxBody"></div>
     <div class="form-actions">
@@ -168,7 +177,11 @@ function openStatement(kind, id) {
       ${can('payments') ? '<button class="btn" id="stmtAdj">+ قيد مدين / دائن</button>' : ''}
       <button class="btn" data-close>إغلاق</button>
     </div>`, { xl: true });
-  const draw = () => { $('#sxBody').innerHTML = statementHtml(statementData(kind, id, per.from, per.to)); };
+  const draw = () => {
+    $('#sxBody').innerHTML = stmtBodyHtml(statementData(kind, id, per.from, per.to));
+    $$('.sx-tools [data-mode]').forEach(b => b.classList.toggle('btn-primary', b.dataset.mode === stmtMode()));
+  };
+  $$('.sx-tools [data-mode]').forEach(b => { b.onclick = () => { setStmtMode(b.dataset.mode); draw(); }; });
   draw();
   $('#sxFrom').onchange = e => { per.from = e.target.value; draw(); };
   $('#sxTo').onchange = e => { per.to = e.target.value; draw(); };
@@ -182,12 +195,12 @@ function openStatement(kind, id) {
     $('#sxFrom').value = per.from; $('#sxTo').value = per.to; draw();
   }; });
   if ($('#stmtAdj')) $('#stmtAdj').onclick = () => openAdjustmentForm(null, { party: kind, partyId: id, back: () => openStatement(kind, id) });
-  $('#stmtPrint').onclick = () => printHtml(`${printHeader(`<h2>كشف حساب</h2><p>${fmtDate(todayISO())}</p>`)}${statementHtml(statementData(kind, id, per.from, per.to))}`);
+  $('#stmtPrint').onclick = () => printHtml(`${printHeader(`<h2>كشف حساب</h2><p>${fmtDate(todayISO())}</p>`)}${stmtBodyHtml(statementData(kind, id, per.from, per.to))}`);
   $('#stmtWa').onclick = async () => {
     if (!p.phone) toast('مفيش رقم تليفون مسجل — اختار الرقم من واتساب', 'error');
     const d = statementData(kind, id, per.from, per.to);
     let sent = false;
-    try { sent = await shareImageBlob(await statementImageBlob(d), `كشف-حساب-${p.name}.png`, p.phone, `كشف حساب: ${p.name} — ${db.settings.shopName}`); }
+    try { sent = await shareImageBlob(await stmtImageBlob(d), `كشف-حساب-${p.name}.png`, p.phone, `كشف حساب: ${p.name} — ${db.settings.shopName}`); }
     catch (e) { console.error(e); }
     if (sent) return;
     if (window.AndroidBridge) toast('عشان كشف الحساب يتبعت صورة نزّل النسخة الجديدة من التطبيق — اتبعت كلام المرة دي');
@@ -354,3 +367,149 @@ function drawStatementImage(ctx, d) {
 }
 
 const statementImageBlob = d => canvasBlob(1500, ctx => drawStatementImage(ctx, d));
+
+
+/* =====================================================
+   الشكل المختصر: م | التاريخ | البيان | عدد الأمتار | السعر | مدين (عليه) | دائن (سداد) | الرصيد
+   ===================================================== */
+function simpleDesc(r) {
+  if (r.cat === 'sale') return r.item + (r.grade && r.grade !== 'أولى' ? ` (${r.grade})` : '');
+  if (r.cat === 'return') return `مرتجع: ${r.item}${r.grade && r.grade !== 'أولى' ? ` (${r.grade})` : ''}`;
+  if (r.cat === 'pay') return r.item || r.type;
+  return r.type + (r.item ? ` — ${r.item}` : '');
+}
+
+function statementSimpleRows(d) {
+  return d.rows.map(r => ({
+    date: r.date, desc: simpleDesc(r),
+    meters: r.cat === 'sale' || r.cat === 'return' ? r.meters : 0,
+    price: r.cat === 'sale' || r.cat === 'return' ? r.price : 0,
+    // للعميل: مدين = اللي عليه، دائن = اللي سدده. للمورد بالعكس
+    debit: d.isC ? r.inc : r.dec, credit: d.isC ? r.dec : r.inc, balance: r.balance, side: r.side,
+  }));
+}
+
+const simpleHeads = d => (d.isC ? ['مدين (عليه)', 'دائن (سداد)'] : ['مدين (سداد)', 'دائن (ليه)']);
+const balTxt = (kind, v) => { const x = balanceSide(kind, v); return x.side ? `${fmt(x.amount)} ${SIDE_LABEL[x.side]}` : 'خالص'; };
+
+function statementSimpleHtml(d) {
+  const rows = statementSimpleRows(d);
+  const [hD, hC] = simpleHeads(d);
+  const cell = v => (v ? fmt(v) : '-');
+  const totD = rows.reduce((a, r) => a + r.debit, 0), totC = rows.reduce((a, r) => a + r.credit, 0);
+  const S = statementSummary(d);
+  return `<div class="ss">
+    <div class="ss-title">${esc(d.party.name || '')}<small>${esc(S.periodTxt)}</small></div>
+    <div class="table-wrap"><table class="table compact ss-table">
+      <thead><tr><th>م</th><th>التاريخ</th><th>البيان</th><th>عدد الأمتار</th><th>السعر</th><th>${hD}</th><th>${hC}</th><th>الرصيد</th></tr></thead>
+      <tbody>
+        <tr class="ss-open"><td>0</td><td></td><td>رصيد أول المدة</td><td>-</td><td>-</td><td>-</td><td>-</td><td>${esc(balTxt(d.kind, d.prev))}</td></tr>
+        ${rows.map((r, i) => `<tr><td class="ss-n">${i + 1}</td><td>${fmtDate(r.date)}</td><td class="ss-desc">${esc(r.desc)}</td>
+          <td>${r.meters ? fmt(r.meters) : ''}</td><td>${r.price ? fmt(r.price) : ''}</td>
+          <td>${cell(r.debit)}</td><td class="ss-credit">${r.credit ? fmt(r.credit) : ''}</td><td class="ss-bal">${esc(balTxt(d.kind, r.balance))}</td></tr>`).join('')}
+      </tbody>
+      <tfoot><tr><td></td><td></td><td>الإجمالي</td><td></td><td></td><td>${fmt(round2(totD))}</td><td class="ss-credit">${fmt(round2(totC))}</td><td>${esc(balTxt(d.kind, d.end))}</td></tr></tfoot>
+    </table></div>
+    <p class="ss-end">${d.to ? 'الرصيد في آخر الفترة' : 'الرصيد الحالي'}: <b>${esc(S.endMoney)}</b></p>
+  </div>`;
+}
+
+function drawStatementSimple(ctx, d) {
+  const W = 1320, PAD = 36, R = W - PAD;
+  const C = INV_IMG;
+  const font = invImgFont();
+  const F = (size, bold) => `${bold ? '700' : '400'} ${size}px ${font}`;
+  const text = (str, x, yy, { size = 19, bold = false, color = C.text, align = 'center' } = {}) => {
+    ctx.font = F(size, bold); ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(String(str), x, yy);
+  };
+  const YELLOW = '#fcd96b', GRAY = '#c9c9c9', RED = '#d61f1f', GRID = '#3b3b3b';
+  ctx.direction = 'rtl';
+  const s = db.settings;
+  const S = statementSummary(d);
+  const all = statementSimpleRows(d);
+  const hidden = Math.max(0, all.length - 40);
+  const rows = all.slice(hidden);
+  const prev = hidden ? all[hidden - 1].balance : d.prev;
+  const [hD, hC] = simpleHeads(d);
+
+  let y = PAD;
+  // اسم المحل صغير فوق
+  text(s.shopName || '', R, y + 22, { size: 20, bold: true, color: C.primary, align: 'right' });
+  text(`${S.periodTxt} — ${fmtDate(todayISO())}`, PAD, y + 22, { size: 17, color: C.muted, align: 'left' });
+  y += 40;
+  // الشريط الأصفر باسم العميل
+  ctx.fillStyle = YELLOW; ctx.fillRect(PAD, y, W - 2 * PAD, 76);
+  ctx.strokeStyle = GRID; ctx.lineWidth = 2; ctx.strokeRect(PAD, y, W - 2 * PAD, 76);
+  text(d.party.name || '', W / 2, y + 50, { size: 32, bold: true });
+  y += 76;
+
+  // الأعمدة من اليمين: م | التاريخ | البيان | عدد الأمتار | السعر | مدين | دائن | الرصيد
+  const widths = [54, 150, 0, 112, 96, 150, 150, 160];
+  const fixed = widths.reduce((a, w) => a + w, 0);
+  widths[2] = W - 2 * PAD - fixed;
+  const cols = [];
+  let x = R;
+  widths.forEach(w => { cols.push({ xR: x, xL: x - w }); x -= w; });
+  const mid = c => (c.xL + c.xR) / 2;
+  const grid = (yTop, h) => {
+    ctx.strokeStyle = GRID; ctx.lineWidth = 1;
+    ctx.strokeRect(PAD + 0.5, yTop + 0.5, W - 2 * PAD - 1, h);
+    cols.slice(1).forEach(c => { ctx.beginPath(); ctx.moveTo(c.xR + 0.5, yTop); ctx.lineTo(c.xR + 0.5, yTop + h); ctx.stroke(); });
+  };
+  const fit = (str, c, size, bold) => {
+    ctx.font = F(size, bold);
+    let t = String(str);
+    while (t.length > 1 && ctx.measureText(t).width > c.xR - c.xL - 14) t = t.slice(0, -2) + '…';
+    return t;
+  };
+
+  // العناوين
+  const hh = 64;
+  ctx.fillStyle = GRAY; ctx.fillRect(PAD, y, W - 2 * PAD, hh);
+  ['م', 'التاريخ', 'البيان', 'عدد الأمتار', 'السعر', hD, hC, 'الرصيد'].forEach((t, i) => text(fit(t, cols[i], 20, true), mid(cols[i]), y + 40, { size: i === 7 ? 24 : 20, bold: true }));
+  grid(y, hh); y += hh;
+
+  const rh = 54;
+  // رصيد أول المدة
+  ctx.fillStyle = GRAY; ctx.fillRect(PAD, y, W - 2 * PAD, rh);
+  text('0', mid(cols[0]), y + 35, { bold: true });
+  text(hidden ? `رصيد أول المدة (+${hidden} حركة)` : 'رصيد أول المدة', mid(cols[2]), y + 35, { size: 21, bold: true });
+  [3, 4, 5, 6].forEach(i => text('-', mid(cols[i]), y + 35));
+  text(balTxt(d.kind, prev), mid(cols[7]), y + 35, { bold: true });
+  grid(y, rh); y += rh;
+
+  rows.forEach((r, i) => {
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(PAD, y, W - 2 * PAD, rh);
+    ctx.fillStyle = '#d9d9d9'; ctx.fillRect(cols[0].xL, y, cols[0].xR - cols[0].xL, rh);
+    const yy = y + 35;
+    text(hidden + i + 1, mid(cols[0]), yy, { size: 17 });
+    text(fmtDate(r.date), mid(cols[1]), yy, { bold: true });
+    text(fit(r.desc, cols[2], 20, true), mid(cols[2]), yy, { size: 20, bold: true });
+    if (r.meters) text(fmt(r.meters), mid(cols[3]), yy, { bold: true });
+    if (r.price) text(fmt(r.price), mid(cols[4]), yy, { bold: true });
+    text(r.debit ? fmt(r.debit) : '-', mid(cols[5]), yy, { bold: true });
+    if (r.credit) text(fmt(r.credit), mid(cols[6]), yy, { bold: true, color: RED });
+    text(balTxt(d.kind, r.balance), mid(cols[7]), yy, { bold: true });
+    grid(y, rh); y += rh;
+  });
+  // الإجمالي
+  const totD = all.slice(hidden).reduce((a, r) => a + r.debit, 0), totC = all.slice(hidden).reduce((a, r) => a + r.credit, 0);
+  ctx.fillStyle = GRAY; ctx.fillRect(PAD, y, W - 2 * PAD, rh);
+  text('الإجمالي', mid(cols[2]), y + 35, { size: 21, bold: true });
+  text(fmt(round2(totD)), mid(cols[5]), y + 35, { bold: true });
+  text(fmt(round2(totC)), mid(cols[6]), y + 35, { bold: true, color: RED });
+  text(balTxt(d.kind, d.end), mid(cols[7]), y + 35, { bold: true });
+  grid(y, rh); y += rh;
+
+  // الرصيد النهائي
+  y += 20;
+  ctx.fillStyle = YELLOW; ctx.fillRect(PAD, y, W - 2 * PAD, 64);
+  ctx.strokeStyle = GRID; ctx.lineWidth = 2; ctx.strokeRect(PAD, y, W - 2 * PAD, 64);
+  text(d.to ? 'الرصيد في آخر الفترة' : 'الرصيد الحالي', R - 20, y + 42, { size: 24, bold: true, align: 'right' });
+  text(S.endMoney, PAD + 20, y + 42, { size: 28, bold: true, align: 'left' });
+  y += 64;
+  if (d.isC && d.end > 0) { y += 36; text('برجاء التكرم بسداد المستحق. شكراً لحضرتك', R, y, { size: 18, color: C.muted, align: 'right' }); }
+  return y + PAD;
+}
+
+const statementSimpleImageBlob = d => canvasBlob(1320, ctx => drawStatementSimple(ctx, d));

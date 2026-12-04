@@ -507,3 +507,24 @@ body.auth-mode .sidebar, body.auth-mode .main { display: none; }
   .print-area .sx-kv { padding: 2px 8px; font-size: 11px; }
   .print-area .sx-table th, .print-area .sx-table td { padding: 3px 4px; font-size: 10px; }
 }
+
+/* ===== كشف الحساب المختصر ===== */
+.seg { display: inline-flex; gap: 0; }
+.seg .btn { border-radius: 0; }
+.seg .btn:first-child { border-start-start-radius: 8px; border-end-start-radius: 8px; }
+.seg .btn:last-child { border-start-end-radius: 8px; border-end-end-radius: 8px; }
+.ss-title { background: #fcd96b; border: 2px solid #3b3b3b; text-align: center; font-size: 22px; font-weight: 700; padding: 10px; display: flex; flex-direction: column; }
+.ss-title small { font-size: 13px; font-weight: 400; color: #5a4a1a; }
+.ss-table { border: 1px solid #3b3b3b; }
+.ss-table th, .ss-table td { text-align: center; white-space: nowrap; border: 1px solid #bbb; font-weight: 600; }
+.ss-table thead th { background: #c9c9c9; color: #111; font-size: 14px; }
+.ss-table thead th:last-child { font-size: 16px; }
+.ss-table .ss-n { background: #e2e2e2; color: #555; font-weight: 400; }
+.ss-table .ss-desc { white-space: normal; min-width: 160px; }
+.ss-table .ss-credit { color: #d61f1f; }
+.ss-table .ss-open td, .ss-table tfoot td { background: #c9c9c9; font-weight: 700; }
+.ss-end { font-size: 17px; margin: 12px 0; }
+@media print {
+  .print-area .ss-title { background: #fcd96b !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .print-area .ss-table th, .print-area .ss-table td { padding: 4px 6px; font-size: 12px; }
+}
