@@ -268,11 +268,13 @@ function renderReturns(view) {
         <td>${esc(partyName(r.kind === 'sale' ? 'customer' : 'supplier', r.partyId))}</td>
         <td class="small">${r.lines.map(l => `${esc(l.name)}: ${l.bolts.length}`).join('، ')}</td>
         <td>${money(r.total)}</td><td>${r.refund ? money(r.refund) + ` <small class="muted">${esc(accountName(r.refundAccount))}</small>` : '—'}</td>
-        <td class="actions">${can('edit') ? `<button class="btn btn-sm btn-ghost-danger" data-del="${r.id}">إلغاء</button>` : ''}</td></tr>`).join('')}</tbody>
+        <td class="actions">${can('edit') ? `<button class="btn btn-sm" data-edit="${r.id}">تعديل</button> <button class="btn btn-sm btn-ghost-danger" data-del="${r.id}">إلغاء</button>` : ''}</td></tr>`).join('')}</tbody>
     </table></div>` : emptyState('مفيش مرتجعات')}`;
   if ($('#retSale')) $('#retSale').onclick = () => openReturnForm('sale');
   if ($('#retPur')) $('#retPur').onclick = () => openReturnForm('purchase');
   view.onclick = async e => {
+    const ed = e.target.closest('[data-edit]');
+    if (ed) { const r = byId(db.returns, ed.dataset.edit); if (r) openReturnForm(r.kind, r.id); return; }
     const b = e.target.closest('[data-del]'); if (!b) return;
     const r = byId(db.returns, b.dataset.del);
     if (!(await confirmDialog(`إلغاء المرتجع رقم ${r.no}؟ التوبات هترجع زي ما كانت قبله.`, 'إلغاء المرتجع'))) return;
@@ -282,11 +284,21 @@ function renderReturns(view) {
   };
 }
 
-function openReturnForm(kind) {
+function openReturnForm(kind, editId) {
   const isS = kind === 'sale';
+  const old = editId ? byId(db.returns, editId) : null;
   const parties = (isS ? db.customers : db.suppliers).map(p => ({ value: p.id, label: p.name }));
   if (!parties.length) return toast(`مفيش ${isS ? 'عملاء' : 'موردين'}`, 'error');
-  openModal(isS ? 'مرتجع من عميل' : 'مرتجع لمورد', `
+  // في التعديل: توبات المرتجع القديم بترجع تبان كأن المرتجع متعملش
+  const oldIds = new Set(old ? old.lines.flatMap(l => l.bolts.map(b => b.boltId)) : []);
+  const oldItems = !old ? [] : old.lines.flatMap(l => l.bolts.map(b => {
+    const bolt = byId(db.bolts, b.boltId);
+    const ref = isS ? byId(db.sales, b.saleId) : byId(db.purchases, b.purchaseId);
+    const rl = ref && ref.lines.find(x => x.fabricId === l.fabricId);
+    return { bolt: { id: b.boltId, no: b.no, length: num(b.origLength) || (bolt ? num(bolt.length) : num(b.length)) }, price: rl ? rl.price : l.price,
+      fabricId: l.fabricId, name: l.name, unit: l.unit, grade: l.grade || '', ref: ref || { no: '—', date: old.date }, cost: b.cost };
+  }));
+  openModal(old ? `تعديل المرتجع رقم ${old.no}` : (isS ? 'مرتجع من عميل' : 'مرتجع لمورد'), `
     <form id="retForm">
       <div class="form-grid">
         ${selectField(isS ? 'العميل' : 'المورد', 'party', parties, '', { required: true, placeholder: '— اختر —' })}
@@ -307,7 +319,11 @@ function openReturnForm(kind) {
   // كل سطر: رقم التوب + الأمتار + سعر الترجيع
   let rows = [];
   const newRow = () => ({ q: '', boltId: '', meters: '', price: '' });
-  const avail = () => (form.party.value ? returnableBolts(kind, form.party.value) : []);
+  const avail = () => {
+    if (!form.party.value) return [];
+    const list = returnableBolts(kind, form.party.value).filter(x => !oldIds.has(x.bolt.id));
+    return old && form.party.value === old.partyId ? oldItems.concat(list) : list;
+  };
   const itemOf = r => avail().find(x => x.bolt.id === r.boltId);
   const rowValue = r => round2(num(r.meters) * num(r.price));
   const rowHtml = (r, i) => {
@@ -354,6 +370,13 @@ function openReturnForm(kind) {
   };
   const reset = () => { rows = [newRow()]; draw(); };
   form.party.onchange = reset;
+  if (old) {
+    form.party.value = old.partyId; form.party.disabled = true;
+    form.date.value = old.date; form.refund.value = old.refund || ''; form.refundAccount.value = old.refundAccount || 'cash'; form.note.value = old.note || '';
+    rows = old.lines.flatMap(l => l.bolts.map(b => ({ q: String(b.no), boltId: b.boltId, meters: b.length, price: l.price })));
+    draw();
+    $('#retForm button[type=submit]').textContent = 'حفظ التعديل';
+  }
   $('#retAdd').onclick = () => { rows.push(newRow()); draw(); const q = $(`.ret-row[data-i="${rows.length - 1}"] [data-k=q]`, form); if (q) q.focus(); };
   $('#retRows').addEventListener('input', e => {
     const row = e.target.closest('.ret-row'); if (!row) return;
@@ -375,7 +398,7 @@ function openReturnForm(kind) {
     const b = e.target.closest('[data-rm]'); if (!b) return;
     rows.splice(+b.dataset.rm, 1); draw();
   });
-  reset();
+  if (!old) reset();
   form.onsubmit = async e => {
     e.preventDefault();
     if (!form.party.value) return toast('اختار الاسم', 'error');
@@ -383,6 +406,12 @@ function openReturnForm(kind) {
     if (bad) return toast(`التوب رقم ${bad.q} مش متعرف — اتأكد من الرقم`, 'error');
     const items = rows.filter(r => r.boltId).map(r => ({ boltId: r.boltId, meters: r.meters, price: r.price }));
     if (!items.length) return toast('اكتب رقم التوب اللي راجع', 'error');
+    if (old) {
+      const err = updateReturn(old.id, { date: form.date.value, items, refund: form.refund.value, refundAccount: form.refundAccount.value, note: form.note.value.trim() });
+      if (err) return toast(err, 'error');
+      closeModal(); toast('تم تعديل المرتجع'); render();
+      return;
+    }
     let reserved;
     try { reserved = await Backend.reserve('return', uid(), [], true); }
     catch (er) { return toast('مقدرتش أحفظ — اتأكد من النت وجرب تاني', 'error'); }

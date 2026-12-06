@@ -177,7 +177,7 @@ function saveReturn(data, opts = {}) {
   const total = round2(lines.reduce((a, l) => a + lineTotal(l), 0));
   const refund = round2(data.refund);
   if (refund < 0 || refund > total + 1e-9) return 'الفلوس اللي رجعت لازم تكون بين صفر وقيمة المرتجع';
-  const rid = uid();
+  const rid = opts.id || uid();
   items.forEach(({ x, meters, len }) => {
     // من عميل: التوب بيرجع المخزن باللي رجع منه بس
     if (data.kind === 'sale') { x.bolt.status = 'in'; x.bolt.saleId = ''; x.bolt.returnedAt = data.date; x.bolt.length = meters; }
@@ -188,12 +188,13 @@ function saveReturn(data, opts = {}) {
   const no = opts.no || nextNo('return');
   db.counters.return = Math.max(db.counters.return || 0, no);
   db.returns.push({ id: rid, no, kind: data.kind, partyId: data.partyId, date: data.date, lines, total, refund,
-    refundAccount: data.refundAccount || 'cash', note: data.note, createdBy: currentUser.name, createdAt: Date.now() });
-  saveDB();
+    refundAccount: data.refundAccount || 'cash', note: data.note, createdBy: opts.createdBy || currentUser.name, createdAt: opts.createdAt || Date.now(),
+    ...(opts.id ? { editedBy: currentUser.name, editedAt: Date.now() } : {}) });
+  if (!opts.noSave) saveDB();
   return null;
 }
 
-function deleteReturn(id) {
+function deleteReturn(id, opts = {}) {
   const r = byId(db.returns, id);
   if (!r) return null;
   for (const l of r.lines) for (const b of l.bolts) {
@@ -210,6 +211,18 @@ function deleteReturn(id) {
     else bolt.length = b.origLength || round2(num(bolt.length) + num(b.length)); // كان رجع حتة منه
   }));
   db.returns = db.returns.filter(x => x.id !== id);
+  if (!opts.noSave) saveDB();
+  return null;
+}
+
+// تعديل مرتجع: بنلغي القديم ونسجل الجديد بنفس الرقم. لو فيه غلط، كل حاجة بترجع زي ما كانت
+function updateReturn(id, data) {
+  const old = byId(db.returns, id);
+  if (!old) return 'المرتجع ده مش موجود';
+  const snap = { bolts: JSON.parse(JSON.stringify(db.bolts)), returns: JSON.parse(JSON.stringify(db.returns)) };
+  let err = deleteReturn(id, { noSave: true });
+  if (!err) err = saveReturn(Object.assign({}, data, { kind: old.kind, partyId: old.partyId }), { no: old.no, id: old.id, createdBy: old.createdBy, createdAt: old.createdAt, noSave: true });
+  if (err) { db.bolts = snap.bolts; db.returns = snap.returns; return err; }
   saveDB();
   return null;
 }
