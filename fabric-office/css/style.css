@@ -548,3 +548,6 @@ body.auth-mode .sidebar, body.auth-mode .main { display: none; }
 .ret-sub select { width: 100%; }
 @media (max-width: 560px) { .ret-row .field { flex: 1 1 30%; } .ret-row .ret-no input, .ret-row .ret-m input, .ret-row .ret-p input { width: 100%; } }
 .confirm-text { white-space: pre-line; }
+.ret-row .ret-name { flex: 1 1 200px; }
+.ret-row .ret-name input { width: 100%; }
+.man-row { border-style: dashed; }

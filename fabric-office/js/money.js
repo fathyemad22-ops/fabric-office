@@ -164,7 +164,20 @@ function saveReturn(data, opts = {}) {
     if (price < 0) return 'سعر الترجيع مينفعش يبقى بالسالب';
     items.push({ x, meters, price, len });
   }
-  if (!items.length) return 'اكتب التوبات اللي راجعة';
+  // سطور يدوية (مرتجع من عميل بس): اسم الصنف + الأمتار + السعر، من غير ما نتأكد إنه اشتراه ومن غير ما نلمس المخزن
+  const manual = [];
+  for (const m of (data.kind === 'sale' ? data.manual || [] : [])) {
+    const name = String(m.name || '').trim();
+    const meters = round2(m.meters), price = round2(m.price);
+    if (!name && !meters && !price) continue;
+    if (!name) return 'اكتب اسم الصنف اللي راجع';
+    if (!(meters > 0)) return `اكتب أمتار "${name}"`;
+    if (price < 0) return 'سعر الترجيع مينفعش يبقى بالسالب';
+    const f = db.fabrics.find(x => fabricLabel(x) === name || x.name === name);
+    manual.push({ manual: true, fabricId: f ? f.id : '', name, unit: f ? f.unit : 'متر', price,
+      bolts: [{ boltId: '', no: '', length: meters, cost: 0, manual: true }] });
+  }
+  if (!items.length && !manual.length) return 'اكتب التوبات اللي راجعة';
   const byFabric = {};
   items.forEach(({ x, meters, price, len }) => {
     const k = x.fabricId + '|' + price + '|' + (x.grade || '');
@@ -173,7 +186,7 @@ function saveReturn(data, opts = {}) {
     byFabric[k].bolts.push({ boltId: x.bolt.id, no: x.bolt.no, length: meters, origLength: len, cost: num(x.cost),
       saleId: data.kind === 'sale' ? x.ref.id : '', purchaseId: data.kind === 'purchase' ? x.ref.id : '' });
   });
-  const lines = Object.values(byFabric);
+  const lines = Object.values(byFabric).concat(manual);
   const total = round2(lines.reduce((a, l) => a + lineTotal(l), 0));
   const refund = round2(data.refund);
   if (refund < 0 || refund > total + 1e-9) return 'الفلوس اللي رجعت لازم تكون بين صفر وقيمة المرتجع';
