@@ -1,0 +1,48 @@
+{
+  "name": "fabric-office-desktop",
+  "productName": "Fabric Office",
+  "version": "1.0.0",
+  "description": "نظام مكتب القماش - نسخة الكمبيوتر",
+  "author": "Fabric Office",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "com.fabricoffice.desktop",
+    "productName": "Fabric Office",
+    "artifactName": "FabricOffice-Setup-${version}.exe",
+    "files": [
+      "main.js",
+      "offline.html",
+      "build/icon.png"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "مكتب القماش",
+      "uninstallDisplayName": "مكتب القماش",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    }
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8",
+    "resedit-cli": "2.0.0"
+  }
+}
