@@ -166,7 +166,7 @@ function saveReturn(data, opts = {}) {
   }
   // سطور يدوية (مرتجع من عميل بس): اسم الصنف + الأمتار + السعر، من غير ما نتأكد إنه اشتراه ومن غير ما نلمس المخزن
   const manual = [];
-  for (const m of (data.kind === 'sale' ? data.manual || [] : [])) {
+  for (const m of (data.manual || [])) {
     const name = String(m.name || '').trim();
     const meters = round2(m.meters), price = round2(m.price);
     if (!name && !meters && !price) continue;

@@ -305,12 +305,12 @@ function openReturnForm(kind, editId) {
         ${field('التاريخ', 'date', todayISO(), { type: 'date', required: true })}
       </div>
       <div id="retRows" class="ret-rows"></div>
-      ${isS ? '<div id="manRows" class="ret-rows"></div>' : ''}
+      <div id="manRows" class="ret-rows"></div>
       <div class="row-actions">
         <button type="button" class="btn btn-sm" id="retAdd">+ توب برقمه</button>
-        ${isS ? '<button type="button" class="btn btn-sm" id="manAdd">+ صنف بإيدي</button>' : ''}
+        <button type="button" class="btn btn-sm" id="manAdd">+ صنف بإيدي</button>
       </div>
-      ${isS ? `<datalist id="retFabrics">${sortedFabrics().map(f => `<option value="${esc(fabricLabel(f))}">`).join('')}</datalist>` : ''}
+      <datalist id="retFabrics">${sortedFabrics().map(f => `<option value="${esc(fabricLabel(f))}">`).join('')}</datalist>
       <div class="totals">
         <div class="grand"><span>قيمة المرتجع</span><b id="retTotal">0</b></div>
         <label><span>${isS ? 'فلوس رجعناها للعميل' : 'فلوس رجعها المورد'}</span><input type="number" name="refund" step="any" min="0" value="" placeholder="0"></label>
@@ -348,8 +348,8 @@ function openReturnForm(kind, editId) {
   };
   const draw = () => {
     const nos = [...new Set(avail().map(x => String(x.bolt.no)))];
-    $('#retRows').innerHTML = (form.party.value && !avail().length && !(isS && manuals.length) ? emptyState(isS ? 'مفيش توبات متباعة للعميل ده — استخدم "+ صنف بإيدي" واكتب الصنف بنفسك' : 'مفيش توبات في المخزن من المورد ده') : '')
-      + (isS && form.party.value && !avail().length ? '' : rows.map(rowHtml).join('')) + `<datalist id="retNos">${nos.map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
+    $('#retRows').innerHTML = (form.party.value && !avail().length && !manuals.length ? emptyState(isS ? 'مفيش توبات متباعة للعميل ده — استخدم "+ صنف بإيدي" واكتب الصنف بنفسك' : 'مفيش توبات في المخزن من المورد ده — استخدم "+ صنف بإيدي"') : '')
+      + (form.party.value && !avail().length ? '' : rows.map(rowHtml).join('')) + `<datalist id="retNos">${nos.map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
     total();
   };
   const total = () => {
@@ -387,9 +387,10 @@ function openReturnForm(kind, editId) {
     total();
   };
   const reset = () => {
-    rows = [newRow()];
+    // المورد: بنبدأ بسطر "صنف بإيدي" (من غير رقم توب) — ولو عايز رقم التوب يدوس "+ توب برقمه"
+    rows = isS ? [newRow()] : [];
     // عميل ملوش توبات متباعة: نفتح سطر "صنف بإيدي" علطول
-    if (isS && form.party.value && !avail().length && !manuals.length) { manuals.push({ name: '', meters: '', price: '' }); drawMan(); }
+    if ((!isS || (form.party.value && !avail().length)) && !manuals.length) { manuals.push({ name: '', meters: '', price: '' }); drawMan(); }
     draw();
   };
   form.party.onchange = reset;
@@ -398,7 +399,7 @@ function openReturnForm(kind, editId) {
     form.date.value = old.date; form.refund.value = old.refund || ''; form.refundAccount.value = old.refundAccount || 'cash'; form.note.value = old.note || '';
     rows = old.lines.filter(l => !l.manual).flatMap(l => l.bolts.map(b => ({ q: String(b.no), boltId: b.boltId, meters: b.length, price: l.price })));
     manuals = old.lines.filter(l => l.manual).map(l => ({ name: l.name, meters: lineMeters(l), price: l.price }));
-    if (!rows.length) rows = [newRow()];
+    if (!rows.length && isS) rows = [newRow()];
     draw(); drawMan();
     $('#retForm button[type=submit]').textContent = 'حفظ التعديل';
   }
@@ -417,7 +418,7 @@ function openReturnForm(kind, editId) {
       if (e.target.dataset.mk !== 'name') return;
       const row = e.target.closest('.man-row'); const r = manuals[+row.dataset.m];
       const f = db.fabrics.find(x => fabricLabel(x) === r.name.trim());
-      if (f && !num(r.price)) { r.price = num(f.price); const p = $('[data-mk=price]', row); if (p) p.value = r.price; $('.ret-val b', row).textContent = fmt(rowValue(r)); total(); }
+      if (f && !num(r.price)) { r.price = num(isS ? f.price : (f.cost || f.price)); const p = $('[data-mk=price]', row); if (p) p.value = r.price; $('.ret-val b', row).textContent = fmt(rowValue(r)); total(); }
     });
     $('#manRows').addEventListener('click', e => {
       const b = e.target.closest('[data-mrm]'); if (!b) return;
@@ -453,7 +454,7 @@ function openReturnForm(kind, editId) {
     if (bad) return toast(`التوب رقم ${bad.q} مش متعرف — اتأكد من الرقم`, 'error');
     const items = rows.filter(r => r.boltId).map(r => ({ boltId: r.boltId, meters: r.meters, price: r.price }));
     const manual = manuals.map(r => ({ name: r.name, meters: r.meters, price: r.price }));
-    if (!items.length && !manual.some(m => String(m.name).trim())) return toast(isS ? 'اكتب رقم التوب، أو دوس "+ صنف بإيدي"' : 'اكتب رقم التوب اللي راجع', 'error');
+    if (!items.length && !manual.some(m => String(m.name).trim())) return toast(isS ? 'اكتب رقم التوب، أو دوس "+ صنف بإيدي"' : 'اكتب الصنف اللي رجعته والأمتار والسعر', 'error');
     if (old) {
       const err = updateReturn(old.id, { date: form.date.value, items, manual, refund: form.refund.value, refundAccount: form.refundAccount.value, note: form.note.value.trim() });
       if (err) return toast(err, 'error');
