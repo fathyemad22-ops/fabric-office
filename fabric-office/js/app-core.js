@@ -215,6 +215,7 @@ async function onSignedIn(user) {
   await Backend.subscribe();
   Backend.publishPublicInfo();
   render();
+  setTimeout(fridayReminder, 2500);
 }
 
 function updateUserBar() {
@@ -261,6 +262,7 @@ async function boot() {
     window.addEventListener('storage', e => { if (e.key === LOCAL_KEY) { db = loadLocal(); render(); } });
     updateUserBar();
     render();
+    setTimeout(fridayReminder, 2500);
     return;
   }
   Backend.onRemoteChange = remoteRender;

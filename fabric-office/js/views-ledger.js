@@ -60,7 +60,7 @@ function renderLedger(view) {
         <button class="chip ${ledgerState.tab === 'entries' ? 'active' : ''}" data-tab="entries">القيود اليدوية (${db.adjustments.length})</button>
       </div>
       <span class="spacer"></span>
-      ${canAdd ? '<button class="btn btn-primary" id="addAdj">+ قيد مدين / دائن</button>' : ''}
+      ${canAdd ? '<button class="btn btn-wa" id="sendDebtors">كشف حساب لكل اللي عليهم فلوس</button><button class="btn btn-primary" id="addAdj">+ قيد مدين / دائن</button>' : ''}
     </div>
     <div id="ledBody">${ledgerState.tab === 'late' ? lateHtml() : ledgerState.tab === 'balances' ? `
       <div class="grid-2">
@@ -91,6 +91,7 @@ function renderLedger(view) {
 
   $('#ledTabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { ledgerState.tab = b.dataset.tab; render(); } };
   if ($('#addAdj')) $('#addAdj').onclick = () => openAdjustmentForm();
+  if ($('#sendDebtors')) $('#sendDebtors').onclick = () => openFridayStatements(false);
   $('#ledBody').onclick = async e => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.stmt) { const [k, id] = t.dataset.stmt.split(':'); openStatement(k, id); }
@@ -176,4 +177,70 @@ function openAdjustmentForm(id, preset = {}) {
     closeModal(); toast('تم حفظ القيد'); render();
     if (preset.back) preset.back();
   };
+}
+
+/* =====================================================
+   بيان الجمعة: كل جمعة السيستم يفكّرك تبعت كشف حساب
+   لكل عميل عليه فلوس (مرة واحدة كل أسبوع على كل جهاز)
+   ===================================================== */
+const FRIDAY_KEY = 'fridayReminderDone';
+
+function fridayDebtors() {
+  return allBalances().filter(r => r.kind === 'customer' && r.bs.side === 'debit' && r.bs.amount > 0)
+    .sort((a, b) => b.bs.amount - a.bs.amount);
+}
+
+// تاريخ آخر جمعة (النهارده لو النهارده جمعة)
+function lastFridayISO() {
+  const d = new Date();
+  d.setDate(d.getDate() - ((d.getDay() - 5 + 7) % 7));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function debtorsQueue(list) {
+  return list.map(r => {
+    const d = statementData('customer', r.p.id);
+    return { name: r.p.name, phone: r.p.phone, text: `أهلاً أستاذ ${r.p.name} 👋\n\n` + statementText(d) };
+  });
+}
+
+function openFridayStatements(fromReminder) {
+  const list = fridayDebtors();
+  if (!list.length) return toast('مفيش حد عليه فلوس 👌');
+  if (fromReminder) { try { localStorage.setItem(FRIDAY_KEY, lastFridayISO()); } catch (e) { /* مش مهم */ } }
+  openWaQueue(debtorsQueue(list), 'كشف حساب للعملاء اللي عليهم فلوس');
+}
+
+let fridayAskedThisSession = false;
+function fridayReminder(tries = 0) {
+  if (fridayAskedThisSession || !can('payments')) return;
+  let done = '';
+  try { done = localStorage.getItem(FRIDAY_KEY) || ''; } catch (e) { /* مش مهم */ }
+  const wk = lastFridayISO();
+  if (done >= wk) return;
+  // لو فيه شباك مفتوح استنى شوية
+  if (!$('#modalBackdrop').hidden) { if (tries < 20) setTimeout(() => fridayReminder(tries + 1), 15000); return; }
+  const list = fridayDebtors();
+  if (!list.length) return;
+  fridayAskedThisSession = true;
+  const total = list.reduce((a, r) => a + r.bs.amount, 0);
+  const isFri = new Date().getDay() === 5;
+  try {
+    if (window.Notification && Notification.permission === 'granted')
+      new Notification('بيان الجمعة 📋', { body: `${list.length} عميل عليهم ${fmt(total)} ${db.settings.currency}`, icon: 'icon-192.png' });
+  } catch (e) { /* مش مهم */ }
+  openModal('📋 بيان الجمعة', `
+    <p>${isFri ? 'النهارده الجمعة' : 'من يوم الجمعة'} — عندك <b>${list.length}</b> عميل عليهم فلوس، الإجمالي <b class="text-accent">${money(total)}</b></p>
+    <div class="table-wrap"><table class="table compact">
+      <thead><tr><th>العميل</th><th>عليه</th></tr></thead>
+      <tbody>${list.map(r => `<tr><td><b>${esc(r.p.name)}</b>${r.p.phone ? '' : ' <span class="badge warn">مفيش رقم</span>'}</td><td><b>${money(r.bs.amount)}</b></td></tr>`).join('')}</tbody>
+    </table></div>
+    <div class="form-actions">
+      <button class="btn btn-wa" id="friSend">ابعتلهم كشف الحساب على واتساب</button>
+      <button class="btn" id="friLater">فكّرني بعدين</button>
+      <button class="btn btn-ghost-danger" id="friSkip">مش الأسبوع ده</button>
+    </div>`);
+  $('#friSend').onclick = () => openFridayStatements(true);
+  $('#friLater').onclick = () => closeModal();
+  $('#friSkip').onclick = () => { try { localStorage.setItem(FRIDAY_KEY, wk); } catch (e) { /* مش مهم */ } closeModal(); };
 }
