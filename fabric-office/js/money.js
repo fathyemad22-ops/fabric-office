@@ -30,7 +30,7 @@ function moneyMovements() {
   db.expenses.forEach(x => add(x.date, x.accountId, -x.amount, `مصروف: ${x.category}${x.note ? ' — ' + x.note : ''}`, 'expense'));
   db.returns.forEach(r => add(r.date, r.refundAccount, r.kind === 'sale' ? -num(r.refund) : num(r.refund),
     `مرتجع ${r.no} — ${partyName(r.kind === 'sale' ? 'customer' : 'supplier', r.partyId)}`, 'return'));
-  (db.quick || []).forEach(q => add(q.date, q.accountId, q.type === 'sell' ? quickTotal(q) : -quickTotal(q),
+  (db.quick || []).filter(quickPaid).forEach(q => add(q.paidDate || q.date, q.accountId, q.type === 'sell' ? quickTotal(q) : -quickTotal(q),
     `حساب سريع — ${q.type === 'sell' ? 'بعنا لـ' : 'اشترينا من'} ${q.name}`, q.type === 'sell' ? 'quickSell' : 'quickBuy'));
   db.transfers.forEach(t => {
     add(t.date, t.from, -t.amount, `تحويل إلى ${accountName(t.to)}${t.note ? ' — ' + t.note : ''}`, 'transfer');
