@@ -8,8 +8,16 @@ const quickState = { filter: 'all', month: '' };
 const quickLinesTotal = q => round2((q.lines || []).reduce((a, l) => a + num(l.meters) * num(l.price), 0) + num(q.extra));
 const quickTotal = q => (q.amount !== undefined && q.amount !== '' && q.amount !== null) ? round2(q.amount) : quickLinesTotal(q);
 const quickPaid = q => q.paid !== false;
+const quickIsCash = q => q.type === 'out' || q.type === 'in'; // فلوس خرجت/دخلت من غير بيع وشرا
+const quickIn = q => q.type === 'sell' || q.type === 'in';    // بتدخل الخزنة
+const QUICK_TYPES = {
+  buy: { badge: '<span class="badge warn">اشترينا</span>', title: 'اشترينا', who: 'اشترينا من' },
+  sell: { badge: '<span class="badge ok">بعنا</span>', title: 'بعنا', who: 'بعنا لـ' },
+  out: { badge: '<span class="badge danger">خرج</span>', title: 'فلوس خرجت', who: 'خرجت لـ' },
+  in: { badge: '<span class="badge ok">دخل</span>', title: 'فلوس دخلت', who: 'دخلت من' },
+};
 const quickCan = () => can('sales') || can('purchases') || can('payments');
-const quickWord = (q, paid) => q.type === 'buy' ? (paid ? 'دفعنا' : 'لسه مدفعناش') : (paid ? 'قبضنا' : 'لسه مقبضناش');
+const quickWord = (q, paid) => q.type === 'out' ? 'خرج' : q.type === 'in' ? 'دخل' : q.type === 'buy' ? (paid ? 'دفعنا' : 'لسه مدفعناش') : (paid ? 'قبضنا' : 'لسه مقبضناش');
 
 function renderQuick(view) {
   if (!quickState.month) quickState.month = todayISO().slice(0, 7);
@@ -18,6 +26,8 @@ function renderQuick(view) {
   const sum = arr => arr.reduce((a, q) => a + quickTotal(q), 0);
   const buyT = sum(inMonth.filter(q => q.type === 'buy'));
   const sellT = sum(inMonth.filter(q => q.type === 'sell'));
+  const outT = sum(inMonth.filter(q => q.type === 'out'));
+  const inT = sum(inMonth.filter(q => q.type === 'in'));
   // اللي لسه متدفعش بيظهر من كل الشهور
   const unpaid = db.quick.filter(q => !quickPaid(q));
   const unBuy = sum(unpaid.filter(q => q.type === 'buy')), unSell = sum(unpaid.filter(q => q.type === 'sell'));
@@ -33,6 +43,8 @@ function renderQuick(view) {
     <div class="toolbar">
       <button class="btn btn-primary" id="qBuy">+ اشترينا من حد</button>
       <button class="btn btn-primary" id="qSell">+ بعنا لحد</button>
+      <button class="btn" id="qOut">+ فلوس خرجت لحد</button>
+      <button class="btn" id="qIn">+ فلوس دخلت من حد</button>
       <span class="spacer"></span>
       <label class="small">الشهر <input type="month" id="qMonth" value="${esc(m)}"></label>
     </div>
@@ -40,6 +52,8 @@ function renderQuick(view) {
       <button class="chip ${f === 'all' ? 'active' : ''}" data-f="all">الكل (${inMonth.length})</button>
       <button class="chip ${f === 'buy' ? 'active' : ''}" data-f="buy">اشترينا: ${money(buyT)}</button>
       <button class="chip ${f === 'sell' ? 'active' : ''}" data-f="sell">بعنا: ${money(sellT)}</button>
+      <button class="chip ${f === 'out' ? 'active' : ''}" data-f="out">خرج: ${money(outT)}</button>
+      <button class="chip ${f === 'in' ? 'active' : ''}" data-f="in">دخل: ${money(inT)}</button>
       <button class="chip ${f === 'unpaid' ? 'active' : ''}" data-f="unpaid">لسه متدفعش (${unpaid.length})</button>
     </div>
     ${unpaid.length ? `<p class="small">${unBuy ? `علينا لسه ندفع: <b class="text-danger">${money(unBuy)}</b>` : ''}${unBuy && unSell ? ' — ' : ''}${unSell ? `لينا لسه نقبض: <b class="text-accent">${money(unSell)}</b>` : ''}</p>` : ''}
@@ -48,12 +62,12 @@ function renderQuick(view) {
         <thead><tr><th>التاريخ</th><th>النوع</th><th>الاسم</th><th>البيان</th><th>المبلغ</th><th>الحالة</th><th></th></tr></thead>
         <tbody>${list.map(q => `<tr>
           <td>${fmtDate(q.date)}${q.createdBy && Backend.isOnline() ? `<div class="muted small">${esc(q.createdBy)}</div>` : ''}</td>
-          <td>${q.type === 'buy' ? '<span class="badge warn">اشترينا</span>' : '<span class="badge ok">بعنا</span>'}</td>
+          <td>${(QUICK_TYPES[q.type] || QUICK_TYPES.buy).badge}</td>
           <td><b>${esc(q.name)}</b>${q.phone ? `<div class="muted small" dir="ltr">${esc(q.phone)}</div>` : ''}</td>
           <td class="small">${details(q)}</td>
           <td><b>${money(quickTotal(q))}</b></td>
           <td class="small">${quickPaid(q)
-            ? `<span class="badge ok">${quickWord(q, true)}</span><div class="muted">${q.type === 'buy' ? 'من' : 'في'} ${esc(accountName(q.accountId || 'cash'))}${q.paidDate && q.paidDate !== q.date ? ` — ${fmtDate(q.paidDate)}` : ''}</div>`
+            ? `${quickIsCash(q) ? '' : `<span class="badge ok">${quickWord(q, true)}</span>`}<div class="muted">${quickIn(q) ? 'في' : 'من'} ${esc(accountName(q.accountId || 'cash'))}${q.paidDate && q.paidDate !== q.date ? ` — ${fmtDate(q.paidDate)}` : ''}</div>`
             : `<span class="badge danger">${quickWord(q, false)}</span>${quickCan() ? `<div><button class="btn btn-sm btn-primary" data-pay="${q.id}">${q.type === 'buy' ? 'دفعنا دلوقتي' : 'قبضنا دلوقتي'}</button></div>` : ''}`}</td>
           <td class="actions">${q.phone ? `<button class="btn btn-sm btn-wa" data-wa="${q.id}">واتساب</button>` : ''}${editable ? `<button class="btn btn-sm" data-edit="${q.id}">تعديل</button><button class="btn btn-sm btn-ghost-danger" data-del="${q.id}">حذف</button>` : ''}</td>
         </tr>`).join('')}</tbody>
@@ -61,6 +75,8 @@ function renderQuick(view) {
     <p class="muted summary">💡 الحساب السريع مش بيأثر على المخزن. الفلوس بتتسجل في الخزنة لما تختار "${'دفعنا'}" أو "${'قبضنا'}".</p>`;
   $('#qBuy').onclick = () => openQuickForm('buy');
   $('#qSell').onclick = () => openQuickForm('sell');
+  $('#qOut').onclick = () => openQuickForm('out');
+  $('#qIn').onclick = () => openQuickForm('in');
   $('#qMonth').onchange = e => { quickState.month = e.target.value || todayISO().slice(0, 7); render(); };
   $('#qTabs').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { quickState.filter = b.dataset.f; render(); } };
   $('#qList').onclick = async e => {
@@ -96,6 +112,8 @@ function openQuickPay(q) {
 function quickText(q) {
   const cur = db.settings.currency;
   const paid = quickPaid(q);
+  if (quickIsCash(q)) return [`*${db.settings.shopName}*`, q.type === 'out' ? `سلّمنا لـ: ${q.name}` : `استلمنا من: ${q.name}`, fmtDate(q.date), '',
+    q.note || '', `*المبلغ: ${fmt(quickTotal(q))} ${cur}*`].filter(x => x !== '').join('\n');
   return [`*${db.settings.shopName}*`, q.type === 'buy' ? `استلمنا من: ${q.name}` : `بيان: ${q.name}`, fmtDate(q.date), '',
     q.note || '',
     ...(q.lines || []).map(l => `${l.name}${num(l.meters) ? `: ${fmt(l.meters)} م × ${fmt(l.price)} = ${fmt(num(l.meters) * num(l.price))}` : ''}`),
@@ -110,25 +128,27 @@ function openQuickForm(type, id) {
   const old = id ? byId(db.quick, id) : null;
   const q = old || { type, date: todayISO(), name: '', phone: '', lines: [], amount: '', accountId: 'cash', note: '', paid: true };
   const isBuy = q.type === 'buy';
+  const isCash = quickIsCash(q);
+  const T = QUICK_TYPES[q.type] || QUICK_TYPES.buy;
   let lines = (q.lines || []).map(l => ({ ...l }));
   const amount0 = old ? quickTotal(old) : '';
   const paid0 = quickPaid(q);
   const names = [...new Set([...db.quick.map(x => x.name), ...db.customers.map(c => c.name), ...db.suppliers.map(s => s.name)].filter(Boolean))];
-  openModal(old ? 'تعديل حساب سريع' : (isBuy ? 'حساب سريع — اشترينا' : 'حساب سريع — بعنا'), `
+  openModal(old ? 'تعديل حساب سريع' : `حساب سريع — ${T.title}`, `
     <form id="qForm" class="form-grid">
-      <label class="field"><span>${isBuy ? 'اشترينا من' : 'بعنا لـ'} <b class="req">*</b></span><input name="name" list="qNames" value="${esc(q.name)}" required autocomplete="off" placeholder="اكتب الاسم"></label>
+      <label class="field"><span>${T.who} <b class="req">*</b></span><input name="name" list="qNames" value="${esc(q.name)}" required autocomplete="off" placeholder="اكتب الاسم"></label>
       <datalist id="qNames">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
       ${field('المبلغ', 'amount', amount0, { type: 'number', required: true, attrs: 'step="any" min="0.01" inputmode="decimal"' })}
-      ${field('البيان (اختياري)', 'note', q.note, { attrs: 'placeholder="مثلاً: 3 توب قطن"' })}
+      ${field('البيان (اختياري)', 'note', q.note, { attrs: `placeholder="${isCash ? 'مثلاً: سلفة' : 'مثلاً: 3 توب قطن'}"` })}
       ${field('التاريخ', 'date', q.date, { type: 'date', required: true })}
-      <fieldset class="field-full side-pick">
+      <fieldset class="field-full side-pick" ${isCash ? 'hidden' : ''}>
         <legend>الفلوس</legend>
         <label><input type="radio" name="paid" value="1" ${paid0 ? 'checked' : ''}> ${quickWord(q, true)}</label>
         <label><input type="radio" name="paid" value="0" ${paid0 ? '' : 'checked'}> ${quickWord(q, false)}</label>
       </fieldset>
-      <div id="qAcc">${accountSelectHtml('accountId', q.accountId, isBuy ? 'دفعنا من' : 'قبضنا في')}</div>
+      <div id="qAcc">${accountSelectHtml('accountId', q.accountId, isCash ? (q.type === 'out' ? 'خرجت من' : 'دخلت في') : isBuy ? 'دفعنا من' : 'قبضنا في')}</div>
       ${field('التليفون (اختياري — لو عايز تبعتله واتساب)', 'phone', q.phone, { attrs: 'inputmode="tel" dir="ltr"' })}
-      <div class="field-full">
+      <div class="field-full" ${isCash ? 'hidden' : ''}>
         <div id="qRows" class="ret-rows"></div>
         <button type="button" class="btn btn-sm" id="qAdd">+ تفاصيل الأصناف (اختياري)</button>
         <datalist id="qFabrics">${sortedFabrics().map(f => `<option value="${esc(fabricLabel(f))}">`).join('')}</datalist>
@@ -183,7 +203,7 @@ function openQuickForm(type, id) {
       if (meters < 0 || price < 0) return toast('الأرقام مينفعش تبقى بالسالب', 'error');
       outLines.push({ name: name || 'صنف', meters, price });
     }
-    const paid = d.paid === '1';
+    const paid = isCash || d.paid === '1';
     const rec = { type: q.type, date: d.date, name: d.name.trim(), phone: d.phone.trim(), lines: outLines,
       amount: round2(d.amount), note: d.note.trim(), paid, accountId: paid ? d.accountId : (q.accountId || 'cash'),
       paidDate: paid ? (old && quickPaid(old) && old.paidDate ? old.paidDate : d.date) : '' };
