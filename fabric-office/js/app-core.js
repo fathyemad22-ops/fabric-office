@@ -12,6 +12,7 @@ const routes = {
   returns: { title: 'المرتجعات', render: v => renderReturns(v), allow: () => can('sales') || can('purchases') },
   customers: { title: 'العملاء', render: () => renderParties('customer'), allow: () => true },
   suppliers: { title: 'الموردين', render: () => renderParties('supplier'), allow: () => can('purchases') || can('parties') },
+  quick: { title: 'حساب سريع', render: v => renderQuick(v), allow: () => can('sales') || can('purchases') || can('payments') },
   ledger: { title: 'الدائنون والمدينون', render: v => renderLedger(v), allow: () => true },
   treasury: { title: 'الخزنة', render: v => renderTreasury(v), allow: () => can('payments') || can('reports') },
   payments: { title: 'التحصيل والسداد', render: v => renderPayments(v), allow: () => can('payments') },

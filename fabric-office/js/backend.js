@@ -261,9 +261,13 @@ const Backend = {
     });
     for (let i = 0; i < ops.length; i += 400) {
       const batch = this.fs.batch();
-      ops.slice(i, i + 400).forEach(([op, ref, data]) => (op === 'set' ? batch.set(ref, data) : batch.delete(ref)));
+      const part = ops.slice(i, i + 400);
+      part.forEach(([op, ref, data]) => (op === 'set' ? batch.set(ref, data) : batch.delete(ref)));
       batch.commit().catch(err => {
         console.error(err);
+        // الحساب السريع جديد: لو قواعد الحماية في Firebase لسه متحدثتش
+        if (err.code === 'permission-denied' && part.some(([, ref]) => ref.path.startsWith('quick/')) && isOwner())
+          return toast('الحساب السريع محتاج تحديث "قواعد الحماية" في Firebase مرة واحدة — اتبع الخطوات اللي في الشات', 'error');
         toast(err.code === 'permission-denied' ? 'مش مسموحلك بالعملية دي — تم إلغاؤها' : 'حصلت مشكلة في الحفظ أونلاين', 'error');
       });
     }

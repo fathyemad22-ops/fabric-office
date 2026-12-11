@@ -115,6 +115,11 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isOwner();
     }
+    match /quick/{id} {
+      allow read: if active();
+      allow create: if can('sales') || can('purchases') || can('payments');
+      allow update, delete: if can('edit');
+    }
     match /expenses/{id} {
       allow read: if active();
       allow create: if can('expenses');

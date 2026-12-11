@@ -551,3 +551,4 @@ body.auth-mode .sidebar, body.auth-mode .main { display: none; }
 .ret-row .ret-name { flex: 1 1 200px; }
 .ret-row .ret-name input { width: 100%; }
 .man-row { border-style: dashed; }
+.q-total { font-size: 1.15rem; display: flex; gap: 10px; align-items: center; }
